@@ -115,9 +115,11 @@ function tryInstallInstantPathShim(homeDir, atsMjsPath) {
     const shFile = path.join(dir, 'ats');
 
     // Do not overwrite an unrelated binary; only create or update our own shim
-    if (fs.existsSync(shFile)) {
-      const cur = fs.readFileSync(shFile, 'utf8');
-      if (!cur.includes('apex-token-shield')) continue;
+    if (fs.existsSync(shFile) && !fs.readFileSync(shFile, 'utf8').includes('apex-token-shield')) {
+      continue;
+    }
+    if (fs.existsSync(cmdFile) && !fs.readFileSync(cmdFile, 'utf8').includes('apex-token-shield')) {
+      continue;
     }
 
     try {
