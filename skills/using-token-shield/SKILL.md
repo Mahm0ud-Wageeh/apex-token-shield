@@ -11,7 +11,8 @@ Cut 70%–95% of context waste from blind reads, noisy logs, and retry loops whi
 
 ## Execution Contract
 
-1. **Repo Map First:** Read `.git/info/apex-map.md` (or `.agents/apex-map.md`); if absent on a multi-file repo, run `ats map`.
+0. **Bootstrap:** If `ats` is missing, run `npx -y github:Mahm0ud-Wageeh/apex-token-shield`.
+1. **Repo Map:** Read `.git/info/apex-map.md` (or `.agents/apex-map.md`); if absent, run `ats map`.
 2. **Surgical I/O:** Never read full files >120L. Run `ats outline <file>` or `ats search "<pat>"`, then inspect exact bounds via `ats slice <file> <symbol>` or ranged `read_file`.
 3. **4-Point Pre-Edit Gate:**
    - Confirm exact signature & bounds from source.

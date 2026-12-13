@@ -84,34 +84,17 @@ Live End-to-End Subagent Session Benchmark (including full system prompt, skill 
 
 ---
 
-## Quick Start (1-Line Shortcuts)
+## 1-Command Universal Install (Installs Everything)
 
-### Option A — Full Suite (Always-On Micro-Kernel + `ats` CLI Engine + Universal Skill across all 7+ agents)
-
-```bash
-# Cross-platform via npx (Windows, macOS, Linux — zero dependencies)
-npx github:Mahm0ud-Wageeh/apex-token-shield
-```
-
-```powershell
-# Windows PowerShell 1-liner
-irm https://raw.githubusercontent.com/Mahm0ud-Wageeh/apex-token-shield/main/install.ps1 | iex
-```
+One single command on **Windows, macOS, and Linux** installs the **entire suite** automatically—the Always-On Micro-Kernel, the `ats` CLI Engine + instant `PATH` shim, and the Universal Skill across all detected AI agents:
 
 ```bash
-# macOS & Linux 1-liner
-curl -fsSL https://raw.githubusercontent.com/Mahm0ud-Wageeh/apex-token-shield/main/install.sh | sh
+npx -y github:Mahm0ud-Wageeh/apex-token-shield
 ```
 
-### Option B — Skill-Only via `skills.sh` CLI
-
+### Optional: Install Into a Shared Team Repository
 ```bash
-npx skills add Mahm0ud-Wageeh/apex-token-shield -g
-```
-
-### Install Into a Team Repository (Workspace Rules + Repo Map)
-```bash
-node install.mjs --workspace /path/to/your/project
+npx -y github:Mahm0ud-Wageeh/apex-token-shield --workspace .
 ```
 Deploys `.github/copilot-instructions.md`, `.cursor/rules/apex-token-shield.mdc`, `.windsurfrules`, `.clinerules`, and generates `.git/info/apex-map.md` (zero `git status` pollution!).
 

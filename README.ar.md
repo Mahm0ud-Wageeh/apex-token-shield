@@ -51,45 +51,24 @@
 
 ---
 
-## التثبيت الفوري باختصار سطر واحد
+## التثبيت الشامل باختصار واحد فقط (ينزل كل شيء تلقائياً)
 
-### الخيار الأول — النظام الكامل (النواة التلقائية + المحرك المحلي + المهارة لجميع الوكلاء)
+أمر واحد موحد يعمل على **ويندوز وماك ولينكس** وينزل **النظام بالكامل دفعة واحدة** (النواة التلقائية الدائمة + المحرك المحلي السريع + المهارة التقدمية عبر جميع وكلاء الذكاء الاصطناعي على الجهاز):
 
 </div>
 
 ```bash
-# لجميع الأنظمة مباشرة في سطر واحد
-npx github:Mahm0ud-Wageeh/apex-token-shield
-```
-
-```powershell
-# اختصار ويندوز السريع (PowerShell)
-irm https://raw.githubusercontent.com/Mahm0ud-Wageeh/apex-token-shield/main/install.ps1 | iex
-```
-
-```bash
-# اختصار ماك ولينكس السريع
-curl -fsSL https://raw.githubusercontent.com/Mahm0ud-Wageeh/apex-token-shield/main/install.sh | sh
+npx -y github:Mahm0ud-Wageeh/apex-token-shield
 ```
 
 <div dir="rtl">
 
-### الخيار الثاني — تثبيت المهارة عبر أداة المهارات العالمية الشهيرة
+### اختياري: ربط مستودع مشروع مشترك مع فريقك
 
 </div>
 
 ```bash
-npx skills add Mahm0ud-Wageeh/apex-token-shield -g
-```
-
-<div dir="rtl">
-
-### التثبيت داخل مستودع مشروع مشترك مع فريقك
-
-</div>
-
-```bash
-node install.mjs --workspace /path/to/your/project
+npx -y github:Mahm0ud-Wageeh/apex-token-shield --workspace .
 ```
 
 <div dir="rtl">
