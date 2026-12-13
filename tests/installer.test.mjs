@@ -58,6 +58,7 @@ test('scope="all" deploys across .gemini, .agents, .codex, .claude, and .copilot
     fs.mkdirSync(path.join(fakeHome, '.codex'), { recursive: true });
     fs.mkdirSync(path.join(fakeHome, '.claude'), { recursive: true });
     fs.mkdirSync(path.join(fakeHome, '.copilot'), { recursive: true });
+    fs.mkdirSync(path.join(fakeHome, '.config', 'opencode'), { recursive: true });
 
     fs.writeFileSync(path.join(fakeHome, '.claude', 'CLAUDE.md'), '@RTK.md', 'utf8');
     fs.writeFileSync(path.join(fakeHome, '.codex', 'AGENTS.md'), '', 'utf8');
@@ -67,6 +68,7 @@ test('scope="all" deploys across .gemini, .agents, .codex, .claude, and .copilot
     assert.ok(detected.installed.includes('claude'));
     assert.ok(detected.installed.includes('codex'));
     assert.ok(detected.installed.includes('copilot'));
+    assert.ok(detected.installed.includes('opencode'));
 
     const res1 = installApexShield({ homeDir: fakeHome, scope: 'all' });
     assert.ok(res1.installedTargets.length >= 8);

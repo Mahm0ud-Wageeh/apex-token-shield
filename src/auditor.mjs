@@ -38,6 +38,7 @@ function collectRuleCandidates(homeDir, workspaceDir) {
   pushFile(path.join(homeDir, '.codex', 'AGENTS.md'), 'global:codex');
   pushFile(path.join(homeDir, '.claude', 'CLAUDE.md'), 'global:claude');
   pushFile(path.join(homeDir, '.copilot', 'copilot-instructions.md'), 'global:copilot');
+  pushFile(path.join(homeDir, '.config', 'opencode', 'AGENTS.md'), 'global:opencode');
 
   if (workspaceDir && path.resolve(workspaceDir) !== path.resolve(homeDir)) {
     const ws = path.resolve(workspaceDir);

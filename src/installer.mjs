@@ -20,6 +20,8 @@ const AGENT_ALIASES = {
   'openai-codex': 'codex',
   copilot: 'copilot',
   'github-copilot': 'copilot',
+  opencode: 'opencode',
+  'open-code': 'opencode',
   universal: 'universal',
   agents: 'universal',
 };
@@ -37,10 +39,13 @@ export function detectAvailableAgents(homeDir = os.homedir(), env = process.env)
   if (fs.existsSync(path.join(resolvedHome, '.claude'))) installed.push('claude');
   if (fs.existsSync(path.join(resolvedHome, '.codex'))) installed.push('codex');
   if (fs.existsSync(path.join(resolvedHome, '.copilot'))) installed.push('copilot');
+  if (fs.existsSync(path.join(resolvedHome, '.config', 'opencode'))) installed.push('opencode');
   if (fs.existsSync(path.join(resolvedHome, '.agents'))) installed.push('universal');
 
   let currentAgent = null;
-  if (env.CLAUDECODE || env.CLAUDE_PROJECT_DIR) {
+  if (env.OPENCODE || env.OPENCODE_CLIENT || env.OPENCODE_CONFIG) {
+    currentAgent = 'opencode';
+  } else if (env.CLAUDECODE || env.CLAUDE_PROJECT_DIR) {
     currentAgent = 'claude';
   } else if (env.CODEX_SANDBOX || env.CODEX_HOME || env.OPENAI_CODEX) {
     currentAgent = 'codex';
@@ -316,12 +321,12 @@ export function installApexShield({
   const selectedSet = new Set(
     scope === 'agents'
       ? agents.map(normalizeAgentName).filter(Boolean)
-      : ['universal', 'antigravity', 'codex', 'claude', 'copilot']
+      : ['universal', 'antigravity', 'codex', 'claude', 'copilot', 'opencode']
   );
 
   if (scope === 'agents' && selectedSet.size === 0) {
     throw new Error(
-      'No valid agent specified for --agent. Valid names: antigravity (or gemini), claude, codex, copilot, universal'
+      'No valid agent specified for --agent. Valid names: antigravity (or gemini), claude, codex, copilot, opencode, universal'
     );
   }
 
@@ -405,6 +410,24 @@ export function installApexShield({
       fs.writeFileSync(copilotMd, upsertDelimitedBlock(existing, kernelBody), 'utf8');
     }
     installedTargets.push({ agent: 'github-copilot', type: 'rule', path: copilotMd });
+  }
+
+  // 5b. OpenCode (~/.config/opencode)
+  const opencodeRoot = path.join(resolvedHome, '.config', 'opencode');
+  if (shouldInstallAgent('opencode', opencodeRoot)) {
+    const opencodeAgentsMd = path.join(opencodeRoot, 'AGENTS.md');
+    const opencodeSkill = path.join(opencodeRoot, 'skills', 'using-token-shield');
+    if (!dryRun) {
+      fs.mkdirSync(opencodeRoot, { recursive: true });
+      backupFileIfExists(opencodeAgentsMd, backupRoot, backups);
+      const existing = fs.existsSync(opencodeAgentsMd) ? fs.readFileSync(opencodeAgentsMd, 'utf8') : '';
+      fs.writeFileSync(opencodeAgentsMd, upsertDelimitedBlock(existing, kernelBody), 'utf8');
+      copyDirRecursive(skillSrcDir, opencodeSkill);
+    }
+    installedTargets.push(
+      { agent: 'opencode', type: 'rule', path: opencodeAgentsMd },
+      { agent: 'opencode', type: 'skill', path: opencodeSkill }
+    );
   }
 
   // 6. Optional additional workspace rules alongside global install
@@ -496,6 +519,7 @@ export function uninstallApexShield({ homeDir = os.homedir(), stateDir, projectD
     path.join(resolvedHome, '.codex', 'AGENTS.md'),
     path.join(resolvedHome, '.claude', 'CLAUDE.md'),
     path.join(resolvedHome, '.copilot', 'copilot-instructions.md'),
+    path.join(resolvedHome, '.config', 'opencode', 'AGENTS.md'),
   ];
 
   for (const file of delimitedFiles) {
@@ -514,6 +538,7 @@ export function uninstallApexShield({ homeDir = os.homedir(), stateDir, projectD
     path.join(resolvedHome, '.agents', 'skills', 'using-token-shield'),
     path.join(resolvedHome, '.codex', 'skills', 'using-token-shield'),
     path.join(resolvedHome, '.claude', 'skills', 'using-token-shield'),
+    path.join(resolvedHome, '.config', 'opencode', 'skills', 'using-token-shield'),
   ];
 
   const manifestPath = path.join(resolvedState, 'install-manifest.json');
@@ -552,6 +577,8 @@ export function getInstallStatus({ homeDir = os.homedir(), stateDir } = {}) {
     { label: 'Claude Code CLAUDE.md', path: path.join(resolvedHome, '.claude', 'CLAUDE.md'), marker: true },
     { label: 'Claude Code Skill', path: path.join(resolvedHome, '.claude', 'skills', 'using-token-shield', 'SKILL.md') },
     { label: 'GitHub Copilot Global', path: path.join(resolvedHome, '.copilot', 'copilot-instructions.md'), marker: true },
+    { label: 'OpenCode Global AGENTS.md', path: path.join(resolvedHome, '.config', 'opencode', 'AGENTS.md'), marker: true },
+    { label: 'OpenCode Skill', path: path.join(resolvedHome, '.config', 'opencode', 'skills', 'using-token-shield', 'SKILL.md') },
   ];
 
   const activeTargets = [];

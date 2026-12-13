@@ -21,7 +21,7 @@ Usage:
 Explicit Scope Flags:
   --all                        1) Install globally across ALL detected AI tools on this machine
   --agent <name[,name2]>       2) Install ONLY into the global folder of specific tool(s):
-                                  antigravity (or gemini), claude, codex, copilot, universal
+                                  antigravity (or gemini), claude, codex, copilot, opencode, universal
   --project <folder>           3) Install ONLY inside a specific project folder (zero global changes)
   --workspace <folder>         Add project-folder rules alongside --all or --agent
 
@@ -58,7 +58,7 @@ Ask the user (in their language, using your interactive question UI if available
 
   Option 2 — Global folder of THIS / ONE specific AI tool ONLY (e.g., ${suggestedAgent})
              Run: npx -y github:Mahm0ud-Wageeh/apex-token-shield --agent ${suggestedAgent}
-             (Valid names: antigravity, claude, codex, copilot, universal)
+             (Valid names: antigravity, claude, codex, copilot, opencode, universal)
 
   Option 3 — Specific project folder ONLY (no global folders touched; e.g., "${cwd}" or a path the user specifies)
              Run: npx -y github:Mahm0ud-Wageeh/apex-token-shield --project "${cwd}"

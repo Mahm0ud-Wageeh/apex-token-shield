@@ -1,4 +1,4 @@
-﻿# Apex Token Shield — Windows Bootstrapper (Interactive Scope Selection)
+# Apex Token Shield — Windows Bootstrapper (Interactive Scope Selection)
 $ErrorActionPreference = "Stop"
 
 $RepoUrl = "https://github.com/Mahm0ud-Wageeh/apex-token-shield.git"
