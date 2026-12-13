@@ -51,26 +51,35 @@
 
 ---
 
-## التثبيت الفوري بأمر واحد
+## التثبيت الفوري باختصار سطر واحد
 
-يتطلب وجود بيئة تشغيل نود الإصدار الثامن عشر أو أحدث فقط، بدون أي حزم خارجية.
-
-### على نظام ويندوز
-
-</div>
-
-```powershell
-git clone https://github.com/Mahm0ud-Wageeh/apex-token-shield.git "$HOME\.apex-src"; node "$HOME\.apex-src\install.mjs"; Remove-Item -Recurse -Force "$HOME\.apex-src"
-```
-
-<div dir="rtl">
-
-### على نظامي ماك ولينكس
+### الخيار الأول — النظام الكامل (النواة التلقائية + المحرك المحلي + المهارة لجميع الوكلاء)
 
 </div>
 
 ```bash
-git clone --depth 1 https://github.com/Mahm0ud-Wageeh/apex-token-shield.git /tmp/apex-ts && sh /tmp/apex-ts/install.sh && rm -rf /tmp/apex-ts
+# لجميع الأنظمة مباشرة في سطر واحد
+npx github:Mahm0ud-Wageeh/apex-token-shield
+```
+
+```powershell
+# اختصار ويندوز السريع (PowerShell)
+irm https://raw.githubusercontent.com/Mahm0ud-Wageeh/apex-token-shield/main/install.ps1 | iex
+```
+
+```bash
+# اختصار ماك ولينكس السريع
+curl -fsSL https://raw.githubusercontent.com/Mahm0ud-Wageeh/apex-token-shield/main/install.sh | sh
+```
+
+<div dir="rtl">
+
+### الخيار الثاني — تثبيت المهارة عبر أداة المهارات العالمية الشهيرة
+
+</div>
+
+```bash
+npx skills add Mahm0ud-Wageeh/apex-token-shield -g
 ```
 
 <div dir="rtl">

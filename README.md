@@ -84,24 +84,29 @@ Live End-to-End Subagent Session Benchmark (including full system prompt, skill 
 
 ---
 
-## Quick Start (1-Command Global Install)
+## Quick Start (1-Line Shortcuts)
 
-Requires **Node.js >= 18** and **Git**. Zero `npm install` packages required!
+### Option A — Full Suite (Always-On Micro-Kernel + `ats` CLI Engine + Universal Skill across all 7+ agents)
 
-### Windows (PowerShell)
-```powershell
-git clone https://github.com/Mahm0ud-Wageeh/apex-token-shield.git "$HOME\.apex-src"; node "$HOME\.apex-src\install.mjs"; Remove-Item -Recurse -Force "$HOME\.apex-src"
-```
-*(Or from a cloned repository: `.\install.ps1` or `node install.mjs`)*
-
-### macOS & Linux
 ```bash
-git clone --depth 1 https://github.com/Mahm0ud-Wageeh/apex-token-shield.git /tmp/apex-ts && sh /tmp/apex-ts/install.sh && rm -rf /tmp/apex-ts
-```
-
-### Direct via `npx`
-```bash
+# Cross-platform via npx (Windows, macOS, Linux — zero dependencies)
 npx github:Mahm0ud-Wageeh/apex-token-shield
+```
+
+```powershell
+# Windows PowerShell 1-liner
+irm https://raw.githubusercontent.com/Mahm0ud-Wageeh/apex-token-shield/main/install.ps1 | iex
+```
+
+```bash
+# macOS & Linux 1-liner
+curl -fsSL https://raw.githubusercontent.com/Mahm0ud-Wageeh/apex-token-shield/main/install.sh | sh
+```
+
+### Option B — Skill-Only via `skills.sh` CLI
+
+```bash
+npx skills add Mahm0ud-Wageeh/apex-token-shield -g
 ```
 
 ### Install Into a Team Repository (Workspace Rules + Repo Map)

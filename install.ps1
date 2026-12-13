@@ -3,9 +3,9 @@ $ErrorActionPreference = "Stop"
 
 $RepoUrl = "https://github.com/Mahm0ud-Wageeh/apex-token-shield.git"
 $InstallHome = Join-Path $HOME ".apex-token-shield"
-$LocalInstaller = Join-Path $PSScriptRoot "install.mjs"
+$LocalInstaller = if ($PSScriptRoot) { Join-Path $PSScriptRoot "install.mjs" } else { "" }
 
-if ($PSScriptRoot -and (Test-Path $LocalInstaller)) {
+if ($LocalInstaller -and (Test-Path $LocalInstaller)) {
     node $LocalInstaller @args
 } else {
     $TempClone = Join-Path ([System.IO.Path]::GetTempPath()) ("apex-token-shield-" + [Guid]::NewGuid().ToString("N"))
