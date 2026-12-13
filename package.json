@@ -22,6 +22,7 @@
     "src/",
     "kernel/",
     "skills/",
+    "hooks/",
     "templates/",
     "install.mjs",
     "install.ps1",

@@ -1,0 +1,7 @@
+<!-- APEX-TOKEN-SHIELD:START -->
+## Apex Token Shield
+1. **Surgical I/O:** Never read full files >120L; use `ats outline <path>`, `ats slice <file> <sym>`, or 40L windows. Read `.git/info/apex-map.md` first if present.
+2. **Tier Equalizer:** Before edits, silently verify: symbol bounds -> callers/types/edge-cases -> minimal diff (no full-file reprints) -> 1 check.
+3. **Log/Retry Shield:** Run noisy builds/tests via `ats run "<cmd>"` (`vault grep` for raw) & diffs via `ats diff`. After 2 same-error failures, stop & trace root cause.
+4. **Modes:** Terse execution replies; deep architecture answers. Tags: `[eco]` <=4L, `[max]` deep rigor, `[map]` refresh map, `[audit]` token report.
+<!-- APEX-TOKEN-SHIELD:END -->
