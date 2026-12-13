@@ -1,0 +1,59 @@
+{
+  "name": "apex-token-shield",
+  "version": "1.0.0",
+  "description": "Zero-dependency hybrid token shield, surgical code slicer, log vault, and model-tier cognitive equalizer for AI coding agents (Claude Code, Codex, Antigravity, Gemini, Copilot, Cursor, Windsurf).",
+  "type": "module",
+  "license": "MIT",
+  "author": "Mahmoud Wageeh (https://github.com/Mahm0ud-Wageeh)",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/Mahm0ud-Wageeh/apex-token-shield.git"
+  },
+  "homepage": "https://github.com/Mahm0ud-Wageeh/apex-token-shield#readme",
+  "bugs": {
+    "url": "https://github.com/Mahm0ud-Wageeh/apex-token-shield/issues"
+  },
+  "bin": {
+    "ats": "./bin/ats.mjs",
+    "apex-token-shield": "./install.mjs"
+  },
+  "files": [
+    "bin/",
+    "src/",
+    "kernel/",
+    "skills/",
+    "templates/",
+    "install.mjs",
+    "install.ps1",
+    "install.sh",
+    "README.md",
+    "README.ar.md",
+    "LICENSE"
+  ],
+  "scripts": {
+    "test": "node --test tests/*.test.mjs",
+    "install-global": "node ./install.mjs",
+    "uninstall-global": "node ./install.mjs --uninstall",
+    "status": "node ./install.mjs --status",
+    "audit": "node ./bin/ats.mjs audit",
+    "gain": "node ./bin/ats.mjs gain"
+  },
+  "keywords": [
+    "ai-agents",
+    "token-optimization",
+    "claude-code",
+    "codex-cli",
+    "github-copilot",
+    "antigravity",
+    "gemini",
+    "cursor",
+    "windsurf",
+    "agent-skills",
+    "context-compression",
+    "ast-outline",
+    "rtk"
+  ],
+  "engines": {
+    "node": ">=18.0.0"
+  }
+}

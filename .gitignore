@@ -1,0 +1,27 @@
+# OS & Editor noise
+.DS_Store
+Thumbs.db
+desktop.ini
+*.swp
+*~
+.idea/
+
+# Runtime & Logs
+node_modules/
+*.log
+npm-debug.log*
+coverage/
+.nyc_output/
+.tmp/
+tmp/
+
+# Secrets
+.env
+.env.*
+!.env.example
+*.pem
+*.key
+
+# Local Agent Maps (kept out of git by design)
+.agents/apex-map.md
+.apex-map.md

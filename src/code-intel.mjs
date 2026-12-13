@@ -1,0 +1,511 @@
+import fs from 'node:fs';
+import path from 'node:path';
+import { isIgnoredPath, isLockOrGeneratedFile } from './tokens.mjs';
+import { recordSavings } from './ledger.mjs';
+
+const CODE_EXTENSIONS = new Set([
+  '.ts', '.tsx', '.js', '.jsx', '.mjs', '.cjs',
+  '.py', '.go', '.rs', '.java', '.cs', '.c', '.cpp', '.h', '.hpp',
+  '.php', '.rb', '.swift', '.kt', '.md',
+]);
+
+const JS_CONTROL_KEYWORDS = new Set([
+  'if', 'for', 'while', 'switch', 'catch', 'return', 'else', 'try', 'do',
+]);
+
+function countBracesPerLine(lines) {
+  const deltas = new Array(lines.length).fill(0);
+  const openedOnLine = new Array(lines.length).fill(false);
+  let inBlockComment = false;
+  let stringQuote = null;
+
+  for (let i = 0; i < lines.length; i += 1) {
+    const line = lines[i];
+    let delta = 0;
+    for (let j = 0; j < line.length; j += 1) {
+      const ch = line[j];
+      const next = line[j + 1];
+
+      if (inBlockComment) {
+        if (ch === '*' && next === '/') {
+          inBlockComment = false;
+          j += 1;
+        }
+        continue;
+      }
+
+      if (stringQuote) {
+        if (ch === '\\') {
+          j += 1;
+          continue;
+        }
+        if (ch === stringQuote) {
+          stringQuote = null;
+        }
+        continue;
+      }
+
+      if (ch === '/' && next === '/') break;
+      if (ch === '/' && next === '*') {
+        inBlockComment = true;
+        j += 1;
+        continue;
+      }
+      if (ch === '"' || ch === "'" || ch === '`') {
+        stringQuote = ch;
+        continue;
+      }
+      if (ch === '{') {
+        delta += 1;
+        openedOnLine[i] = true;
+      } else if (ch === '}') {
+        delta -= 1;
+      }
+    }
+    deltas[i] = delta;
+  }
+
+  return { deltas, openedOnLine };
+}
+
+function findBraceEndLine(startIdx, deltas, openedOnLine) {
+  let depth = 0;
+  let sawOpen = false;
+  const maxSignatureSpan = Math.min(deltas.length - 1, startIdx + 5);
+
+  for (let i = startIdx; i < deltas.length; i += 1) {
+    if (openedOnLine[i]) sawOpen = true;
+    depth += deltas[i];
+    if (!sawOpen && i >= maxSignatureSpan) {
+      return startIdx + 1;
+    }
+    if (sawOpen && depth <= 0) {
+      return i + 1;
+    }
+  }
+  return sawOpen ? deltas.length : startIdx + 1;
+}
+
+function parseBraceLanguageSymbols(lines, ext) {
+  const { deltas, openedOnLine } = countBracesPerLine(lines);
+  const symbols = [];
+  let inBlockComment = false;
+
+  for (let i = 0; i < lines.length; i += 1) {
+    const raw = lines[i];
+    const trimmed = raw.trim();
+    if (!trimmed) continue;
+
+    if (inBlockComment) {
+      if (trimmed.includes('*/')) inBlockComment = false;
+      continue;
+    }
+    if (trimmed.startsWith('/*')) {
+      if (!trimmed.includes('*/')) inBlockComment = true;
+      continue;
+    }
+    if (trimmed.startsWith('//') || trimmed.startsWith('#')) continue;
+
+    const indent = raw.length - raw.trimStart().length;
+    let match = null;
+    let kind = '';
+    let name = '';
+    let sig = '';
+
+    if (ext === '.go') {
+      if ((match = trimmed.match(/^func\s+(?:\([^)]+\)\s*)?([A-Za-z_]\w*)\s*\(([^)]*)\)/))) {
+        kind = 'func';
+        name = match[1];
+        sig = `func ${name}(${compactParams(match[2])})`;
+      } else if ((match = trimmed.match(/^type\s+([A-Za-z_]\w*)\s+(struct|interface)\b/))) {
+        kind = match[2];
+        name = match[1];
+        sig = `${kind} ${name}`;
+      }
+    } else if (ext === '.rs') {
+      if ((match = trimmed.match(/^(?:pub(?:\([^)]*\))?\s+)?(?:async\s+)?fn\s+([A-Za-z_]\w*)\s*(?:<[^>]*>)?\s*\(([^)]*)\)/))) {
+        kind = 'fn';
+        name = match[1];
+        sig = `fn ${name}(${compactParams(match[2])})`;
+      } else if ((match = trimmed.match(/^(?:pub(?:\([^)]*\))?\s+)?(struct|enum|trait|impl)\s+([A-Za-z_][\w:<>, ]*)/))) {
+        kind = match[1];
+        name = match[2].trim().split(/\s+/)[0];
+        sig = `${kind} ${match[2].replace(/\{.*$/, '').trim()}`;
+      }
+    } else {
+      // TS / JS / Java / C# / C++ / PHP
+      if ((match = trimmed.match(/^(?:export\s+)?(?:default\s+)?(?:abstract\s+)?(class|interface|enum)\s+([A-Za-z_$][\w$]*)/))) {
+        kind = match[1];
+        name = match[2];
+        sig = `${kind} ${name}`;
+      } else if ((match = trimmed.match(/^(?:export\s+)?type\s+([A-Za-z_$][\w$]*)\b/))) {
+        kind = 'type';
+        name = match[1];
+        sig = `type ${name}`;
+      } else if ((match = trimmed.match(/^(?:export\s+)?(?:default\s+)?(async\s+)?function\*?\s+([A-Za-z_$][\w$]*)\s*(?:<[^>]*>)?\s*\(([^)]*)\)/))) {
+        kind = match[1] ? 'async function' : 'function';
+        name = match[2];
+        sig = `${kind} ${name}(${compactParams(match[3])})`;
+      } else if ((match = trimmed.match(/^(?:export\s+)?(?:const|let)\s+([A-Za-z_$][\w$]*)\s*(?::[^=]+)?=\s*(async\s+)?(?:\(([^)]*)\)|([A-Za-z_$][\w$]*))\s*=>/))) {
+        kind = match[2] ? 'async fn' : 'fn';
+        name = match[1];
+        sig = `${kind} ${name}(${compactParams(match[3] ?? match[4] ?? '')})`;
+      } else if (
+        indent > 0 &&
+        indent <= 8 &&
+        (match = trimmed.match(/^(?:(?:public|private|protected|static|readonly|override|virtual|async|get|set)\s+)*([A-Za-z_$][\w$]*)\s*(?:<[^>]*>)?\s*\(([^)]*)\)\s*(?::\s*[^{;]+)?\{/))
+      ) {
+        if (!JS_CONTROL_KEYWORDS.has(match[1])) {
+          const isAsync = /\basync\b/.test(trimmed.split('(')[0]);
+          kind = isAsync ? 'async method' : 'method';
+          name = match[1];
+          sig = `${kind} ${name}(${compactParams(match[2])})`;
+        }
+      }
+    }
+
+    if (name) {
+      const startLine = i + 1;
+      const endLine = findBraceEndLine(i, deltas, openedOnLine);
+      symbols.push({
+        name,
+        kind,
+        signature: sig,
+        startLine,
+        endLine,
+        indent,
+      });
+    }
+  }
+
+  return symbols;
+}
+
+function parsePythonSymbols(lines) {
+  const symbols = [];
+  const inDocstringLine = new Array(lines.length).fill(false);
+  let activeTriple = null;
+
+  for (let i = 0; i < lines.length; i += 1) {
+    const line = lines[i];
+    if (activeTriple) {
+      inDocstringLine[i] = true;
+      const closeIdx = line.indexOf(activeTriple);
+      if (closeIdx !== -1) {
+        activeTriple = null;
+      }
+      continue;
+    }
+
+    const tripleDouble = line.indexOf('"""');
+    const tripleSingle = line.indexOf("'''");
+    let firstIdx = -1;
+    let marker = null;
+    if (tripleDouble !== -1 && (tripleSingle === -1 || tripleDouble < tripleSingle)) {
+      firstIdx = tripleDouble;
+      marker = '"""';
+    } else if (tripleSingle !== -1) {
+      firstIdx = tripleSingle;
+      marker = "'''";
+    }
+
+    if (marker) {
+      const rest = line.slice(firstIdx + 3);
+      if (!rest.includes(marker)) {
+        activeTriple = marker;
+      }
+    }
+  }
+
+  const rawDefs = [];
+  for (let i = 0; i < lines.length; i += 1) {
+    if (inDocstringLine[i]) continue;
+    const raw = lines[i];
+    const trimmed = raw.trim();
+    if (!trimmed || trimmed.startsWith('#')) continue;
+    const indent = raw.length - raw.trimStart().length;
+
+    let match = null;
+    if ((match = trimmed.match(/^class\s+([A-Za-z_]\w*)(?:\(([^)]*)\))?\s*:/))) {
+      rawDefs.push({
+        name: match[1],
+        kind: 'class',
+        signature: `class ${match[1]}`,
+        startIdx: i,
+        indent,
+      });
+    } else if ((match = trimmed.match(/^(async\s+)?def\s+([A-Za-z_]\w*)\s*\(([^)]*)\)/))) {
+      const kind = match[1] ? 'async fn' : 'fn';
+      rawDefs.push({
+        name: match[2],
+        kind,
+        signature: `${kind} ${match[2]}(${compactParams(match[3])})`,
+        startIdx: i,
+        indent,
+      });
+    }
+  }
+
+  for (let d = 0; d < rawDefs.length; d += 1) {
+    const def = rawDefs[d];
+    let lastContentIdx = def.startIdx;
+    for (let j = def.startIdx + 1; j < lines.length; j += 1) {
+      if (inDocstringLine[j]) {
+        lastContentIdx = j;
+        continue;
+      }
+      const line = lines[j];
+      const trimmed = line.trim();
+      if (!trimmed) continue;
+      const lineIndent = line.length - line.trimStart().length;
+      if (trimmed.startsWith('#')) {
+        if (lineIndent > def.indent) lastContentIdx = j;
+        continue;
+      }
+      if (lineIndent <= def.indent) break;
+      lastContentIdx = j;
+    }
+
+    symbols.push({
+      name: def.name,
+      kind: def.kind,
+      signature: def.signature,
+      startLine: def.startIdx + 1,
+      endLine: lastContentIdx + 1,
+      indent: def.indent,
+    });
+  }
+
+  return symbols;
+}
+
+function parseMarkdownSymbols(lines) {
+  const headings = [];
+  let inFence = false;
+  for (let i = 0; i < lines.length; i += 1) {
+    const trimmed = lines[i].trim();
+    if (trimmed.startsWith('```')) {
+      inFence = !inFence;
+      continue;
+    }
+    if (inFence) continue;
+    const match = trimmed.match(/^(#{1,4})\s+(.+)$/);
+    if (match) {
+      headings.push({
+        level: match[1].length,
+        name: match[2].trim(),
+        startIdx: i,
+      });
+    }
+  }
+
+  return headings.map((h, idx) => {
+    let endLine = lines.length;
+    for (let next = idx + 1; next < headings.length; next += 1) {
+      if (headings[next].level <= h.level) {
+        endLine = headings[next].startIdx;
+        break;
+      }
+    }
+    return {
+      name: h.name,
+      kind: `h${h.level}`,
+      signature: `${'#'.repeat(h.level)} ${h.name}`,
+      startLine: h.startIdx + 1,
+      endLine,
+      indent: (h.level - 1) * 2,
+    };
+  });
+}
+
+function compactParams(paramStr) {
+  if (!paramStr) return '';
+  const cleaned = paramStr.replace(/\s+/g, ' ').trim();
+  return cleaned.length > 48 ? `${cleaned.slice(0, 45)}...` : cleaned;
+}
+
+export function parseFileSymbols(content, filePath) {
+  const ext = path.extname(filePath).toLowerCase();
+  const lines = content.replace(/\r\n/g, '\n').split('\n');
+  if (ext === '.py') return { lines, symbols: parsePythonSymbols(lines) };
+  if (ext === '.md') return { lines, symbols: parseMarkdownSymbols(lines) };
+  return { lines, symbols: parseBraceLanguageSymbols(lines, ext) };
+}
+
+function collectCodeFiles(targetPath, maxFiles = 60) {
+  const resolved = path.resolve(targetPath);
+  if (!fs.existsSync(resolved)) return [];
+  const stat = fs.statSync(resolved);
+  if (stat.isFile()) return [resolved];
+
+  const results = [];
+  function walk(dir) {
+    if (results.length >= maxFiles) return;
+    let entries;
+    try {
+      entries = fs.readdirSync(dir, { withFileTypes: true });
+    } catch {
+      return;
+    }
+    for (const entry of entries) {
+      if (results.length >= maxFiles) break;
+      if (entry.isDirectory()) {
+        if (!isIgnoredPath(entry.name)) walk(path.join(dir, entry.name));
+      } else if (entry.isFile()) {
+        if (isLockOrGeneratedFile(entry.name)) continue;
+        const ext = path.extname(entry.name).toLowerCase();
+        if (CODE_EXTENSIONS.has(ext)) {
+          results.push(path.join(dir, entry.name));
+        }
+      }
+    }
+  }
+  walk(resolved);
+  return results;
+}
+
+export function outlineTarget(targetPath, { maxFiles = 60, recordTelemetry = true, stateDir } = {}) {
+  const resolved = path.resolve(targetPath);
+  if (!fs.existsSync(resolved)) {
+    throw new Error(`Target not found: ${targetPath}`);
+  }
+
+  const files = collectCodeFiles(resolved, maxFiles);
+  const baseDir = fs.statSync(resolved).isDirectory() ? resolved : path.dirname(resolved);
+  let rawAggregate = '';
+  const blocks = [];
+
+  for (const file of files) {
+    const content = fs.readFileSync(file, 'utf8');
+    rawAggregate += content;
+    const { lines, symbols } = parseFileSymbols(content, file);
+    const rel = path.relative(baseDir, file).replace(/\\/g, '/') || path.basename(file);
+
+    if (symbols.length === 0) {
+      blocks.push(`# ${rel} (${lines.length}L) — [no top-level symbols detected]`);
+      continue;
+    }
+
+    const symLines = symbols.map((s) => {
+      const pad = s.indent > 0 ? '  ' : '';
+      return `  ${pad}L${s.startLine}-L${s.endLine}: ${s.signature}`;
+    });
+    blocks.push(`# ${rel} (${lines.length}L, ${symbols.length} symbols)\n${symLines.join('\n')}`);
+  }
+
+  const output = blocks.join('\n');
+  if (recordTelemetry) {
+    recordSavings({ cmd: 'outline', rawText: rawAggregate, outText: output, stateDir });
+  }
+  return output;
+}
+
+export function sliceFile(filePath, query, { pad = 2, recordTelemetry = true, stateDir } = {}) {
+  const resolved = path.resolve(filePath);
+  if (!fs.existsSync(resolved)) {
+    throw new Error(`File not found: ${filePath}`);
+  }
+  if (!query) {
+    throw new Error('slice requires a symbol name or start:end line range');
+  }
+
+  const content = fs.readFileSync(resolved, 'utf8');
+  const { lines, symbols } = parseFileSymbols(content, resolved);
+  const safePad = Math.max(0, Number(pad) || 0);
+
+  let startLine = 1;
+  let endLine = lines.length;
+  let headerLabel = query;
+
+  const rangeMatch = String(query).match(/^(\d+)(?:[:-](\d+))?$/);
+  if (rangeMatch) {
+    const s = Number(rangeMatch[1]);
+    const e = rangeMatch[2] ? Number(rangeMatch[2]) : s + 30;
+    startLine = Math.max(1, s - safePad);
+    endLine = Math.min(lines.length, Math.max(s, e) + safePad);
+    headerLabel = `lines ${startLine}-${endLine}`;
+  } else {
+    const exact = symbols.find((s) => s.name === query);
+    const fuzzy =
+      exact ||
+      symbols.find((s) => s.name.toLowerCase() === query.toLowerCase()) ||
+      symbols.find((s) => s.name.toLowerCase().includes(query.toLowerCase()));
+
+    if (!fuzzy) {
+      const available = symbols.slice(0, 15).map((s) => `${s.name}(L${s.startLine})`).join(', ');
+      return `[ats slice] Symbol "${query}" not found in ${path.basename(resolved)}. Available: ${available || 'none'}`;
+    }
+
+    startLine = Math.max(1, fuzzy.startLine - safePad);
+    endLine = Math.min(lines.length, fuzzy.endLine + safePad);
+    headerLabel = `${fuzzy.signature} [L${fuzzy.startLine}-L${fuzzy.endLine}]`;
+  }
+
+  const numbered = [];
+  for (let ln = startLine; ln <= endLine; ln += 1) {
+    numbered.push(`L${ln}: ${lines[ln - 1]}`);
+  }
+
+  const output = `# ${path.basename(resolved)} :: ${headerLabel}\n${numbered.join('\n')}`;
+  if (recordTelemetry) {
+    recordSavings({ cmd: 'slice', rawText: content, outText: output, stateDir });
+  }
+  return output;
+}
+
+export function searchCode(pattern, targetPath = '.', { maxMatches = 40, recordTelemetry = true, stateDir } = {}) {
+  if (!pattern) throw new Error('search requires a pattern');
+  const resolved = path.resolve(targetPath);
+  const files = collectCodeFiles(resolved, 250);
+  const baseDir = fs.statSync(resolved).isDirectory() ? resolved : path.dirname(resolved);
+
+  let regex;
+  try {
+    regex = new RegExp(pattern, 'i');
+  } catch {
+    const escaped = pattern.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+    regex = new RegExp(escaped, 'i');
+  }
+
+  let rawScanned = '';
+  const hits = [];
+
+  for (const file of files) {
+    if (hits.length >= maxMatches) break;
+    const content = fs.readFileSync(file, 'utf8');
+    rawScanned += content;
+    if (!regex.test(content)) continue;
+
+    const { lines, symbols } = parseFileSymbols(content, file);
+    const rel = path.relative(baseDir, file).replace(/\\/g, '/') || path.basename(file);
+
+    for (let i = 0; i < lines.length; i += 1) {
+      if (hits.length >= maxMatches) break;
+      if (!regex.test(lines[i])) continue;
+
+      const lineNo = i + 1;
+      let enclosing = null;
+      for (const sym of symbols) {
+        if (sym.startLine <= lineNo && lineNo <= sym.endLine) {
+          if (!enclosing || sym.startLine >= enclosing.startLine) {
+            enclosing = sym;
+          }
+        }
+      }
+
+      const scopeTag = enclosing ? ` [${enclosing.name} L${enclosing.startLine}-L${enclosing.endLine}]` : '';
+      const snippet = lines[i].trim().slice(0, 140);
+      hits.push(`${rel}:${lineNo}${scopeTag} -> ${snippet}`);
+    }
+  }
+
+  const output =
+    hits.length > 0
+      ? `# Search "${pattern}" (${hits.length} matches across ${files.length} files)\n${hits.join('\n')}`
+      : `# Search "${pattern}" — 0 matches across ${files.length} files.`;
+
+  if (recordTelemetry) {
+    recordSavings({ cmd: 'search', rawText: rawScanned, outText: output, stateDir });
+  }
+  return output;
+}
