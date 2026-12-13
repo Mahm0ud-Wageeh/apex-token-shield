@@ -1,5 +1,5 @@
 #!/usr/bin/env sh
-# Apex Token Shield — macOS & Linux One-Command Bootstrapper
+# Apex Token Shield — macOS & Linux Bootstrapper (Interactive Scope Selection)
 set -eu
 
 REPO_URL="https://github.com/Mahm0ud-Wageeh/apex-token-shield.git"
@@ -16,10 +16,10 @@ else
 fi
 
 BIN_DIR="$INSTALL_HOME/bin"
-for RC_FILE in "$HOME/.zshrc" "$HOME/.bashrc"; do
-  if [ -f "$RC_FILE" ] && ! grep -q ".apex-token-shield/bin" "$RC_FILE"; then
-    printf '\n# Apex Token Shield\nexport PATH="$HOME/.apex-token-shield/bin:$PATH"\n' >> "$RC_FILE"
-  fi
-done
-
-echo "[Apex Token Shield] Ready. Run 'ats audit' or 'ats gain' anytime."
+if [ -d "$BIN_DIR" ]; then
+  for RC_FILE in "$HOME/.zshrc" "$HOME/.bashrc"; do
+    if [ -f "$RC_FILE" ] && ! grep -q ".apex-token-shield/bin" "$RC_FILE"; then
+      printf '\n# Apex Token Shield\nexport PATH="$HOME/.apex-token-shield/bin:$PATH"\n' >> "$RC_FILE"
+    fi
+  done
+fi

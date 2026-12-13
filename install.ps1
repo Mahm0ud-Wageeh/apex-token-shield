@@ -1,4 +1,4 @@
-﻿# Apex Token Shield — Windows One-Command Bootstrapper
+﻿# Apex Token Shield — Windows Bootstrapper (Interactive Scope Selection)
 $ErrorActionPreference = "Stop"
 
 $RepoUrl = "https://github.com/Mahm0ud-Wageeh/apex-token-shield.git"
@@ -20,9 +20,11 @@ if ($LocalInstaller -and (Test-Path $LocalInstaller)) {
 }
 
 $BinDir = Join-Path $InstallHome "bin"
-$UserPath = [Environment]::GetEnvironmentVariable("Path", "User")
-if ($UserPath -notlike "*$BinDir*") {
-    [Environment]::SetEnvironmentVariable("Path", "$UserPath;$BinDir", "User")
-    $env:Path = "$env:Path;$BinDir"
-    Write-Host "[Apex Token Shield] Added $BinDir to User PATH." -ForegroundColor Green
+if (Test-Path $BinDir) {
+    $UserPath = [Environment]::GetEnvironmentVariable("Path", "User")
+    if ($UserPath -notlike "*$BinDir*") {
+        [Environment]::SetEnvironmentVariable("Path", "$UserPath;$BinDir", "User")
+        $env:Path = "$env:Path;$BinDir"
+        Write-Host "[Apex Token Shield] Added $BinDir to User PATH." -ForegroundColor Green
+    }
 }

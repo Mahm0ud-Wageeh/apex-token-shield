@@ -1,29 +1,124 @@
 #!/usr/bin/env node
+import os from 'node:os';
+import path from 'node:path';
 import process from 'node:process';
-import { installApexShield, uninstallApexShield, getInstallStatus } from './src/installer.mjs';
+import readline from 'node:readline/promises';
+import {
+  installApexShield,
+  uninstallApexShield,
+  getInstallStatus,
+  detectAvailableAgents,
+} from './src/installer.mjs';
 import { auditEnvironment } from './src/auditor.mjs';
 
 function printHelp() {
-  process.stdout.write(`Apex Token Shield Installer v1.0.0
+  process.stdout.write(`Apex Token Shield Installer v1.1.0
 
 Usage:
-  node install.mjs                     Install globally across all detected AI agents
-  node install.mjs --workspace <dir>   Also install repo-level rules (Copilot, Cursor, Windsurf, Cline)
-  node install.mjs --status            Show active agent integrations
-  node install.mjs --uninstall         Cleanly remove Apex Token Shield while preserving user configs
-  node install.mjs --dry-run           Preview targets without writing files
+  npx -y github:Mahm0ud-Wageeh/apex-token-shield
+      Interactive mode (prompts you or instructs your AI agent to ask which scope you prefer)
+
+Explicit Scope Flags:
+  --all                        1) Install globally across ALL detected AI tools on this machine
+  --agent <name[,name2]>       2) Install ONLY into the global folder of specific tool(s):
+                                  antigravity (or gemini), claude, codex, copilot, universal
+  --project <folder>           3) Install ONLY inside a specific project folder (zero global changes)
+  --workspace <folder>         Add project-folder rules alongside --all or --agent
+
+Management Flags:
+  --status                     Show active agent integrations
+  --uninstall [--project <d>]  Cleanly remove global (or project-level) Apex Token Shield
+  --dry-run                    Preview targets without writing files
 `);
 }
 
-function main() {
+function parseFlagValue(args, flag) {
+  const idx = args.indexOf(flag);
+  return idx !== -1 && args[idx + 1] && !args[idx + 1].startsWith('--') ? args[idx + 1] : null;
+}
+
+function printAgentScopeRequest(homeDir) {
+  const { installed, currentAgent } = detectAvailableAgents(homeDir);
+  const cwd = process.cwd();
+  const suggestedAgent = currentAgent || installed.find((a) => a !== 'universal') || 'antigravity';
+
+  process.stdout.write(`=== APEX-TOKEN-SHIELD :: SCOPE SELECTION REQUIRED ===
+
+STOP — DO NOT INSTALL AUTOMATICALLY WITHOUT ASKING THE USER FIRST.
+
+Detected AI Tools on Machine : ${installed.length > 0 ? installed.join(', ') : 'none yet'}
+Current Active AI Tool       : ${currentAgent || 'auto-detect (' + suggestedAgent + ')'}
+Current Working Directory    : ${cwd}
+
+INSTRUCTION FOR AI AGENT:
+Ask the user (in their language, using your interactive question UI if available) where they want to install Apex Token Shield:
+
+  Option 1 — Global across ALL AI tools on this machine (${installed.join(', ') || 'all supported agents'})
+             Run: npx -y github:Mahm0ud-Wageeh/apex-token-shield --all
+
+  Option 2 — Global folder of THIS / ONE specific AI tool ONLY (e.g., ${suggestedAgent})
+             Run: npx -y github:Mahm0ud-Wageeh/apex-token-shield --agent ${suggestedAgent}
+             (Valid names: antigravity, claude, codex, copilot, universal)
+
+  Option 3 — Specific project folder ONLY (no global folders touched; e.g., "${cwd}" or a path the user specifies)
+             Run: npx -y github:Mahm0ud-Wageeh/apex-token-shield --project "${cwd}"
+
+Wait for the user's answer, then execute the single matching command above.
+`);
+}
+
+async function promptInteractiveTerminal(homeDir) {
+  const { installed, currentAgent } = detectAvailableAgents(homeDir);
+  const defaultAgent = currentAgent || installed.find((a) => a !== 'universal') || 'antigravity';
+  const cwd = process.cwd();
+
+  const rl = readline.createInterface({ input: process.stdin, output: process.stdout });
+  try {
+    process.stdout.write(`\n=== Apex Token Shield :: Choose Installation Scope ===\n`);
+    process.stdout.write(`Detected tools on your machine: ${installed.join(', ') || 'none'}\n\n`);
+    process.stdout.write(`  [1] All AI tools on my machine (Global: ${installed.join(', ') || 'all'})\n`);
+    process.stdout.write(`  [2] Global folder of a specific AI tool ONLY (e.g., ${defaultAgent})\n`);
+    process.stdout.write(`  [3] A specific project folder ONLY (zero global changes)\n`);
+    process.stdout.write(`  [4] Cancel\n\n`);
+
+    const choice = (await rl.question('Select an option [1-4]: ')).trim();
+    if (choice === '1') {
+      return { scope: 'all', agents: [], workspaceDir: null };
+    }
+    if (choice === '2') {
+      const rawAgents = (
+        await rl.question(
+          `Enter tool name(s) comma-separated [antigravity, claude, codex, copilot, universal] (default: ${defaultAgent}): `
+        )
+      ).trim();
+      const chosen = (rawAgents || defaultAgent)
+        .split(',')
+        .map((s) => s.trim())
+        .filter(Boolean);
+      return { scope: 'agents', agents: chosen, workspaceDir: null };
+    }
+    if (choice === '3') {
+      const rawDir = (await rl.question(`Enter project folder path (default: ${cwd}): `)).trim();
+      return { scope: 'project', agents: [], workspaceDir: path.resolve(rawDir || cwd) };
+    }
+    process.stdout.write('[Apex Token Shield] Installation cancelled.\n');
+    return null;
+  } finally {
+    rl.close();
+  }
+}
+
+async function main() {
   const args = process.argv.slice(2);
+  const homeDir = process.env.APEX_TOKEN_SHIELD_TEST_HOME || os.homedir();
+
   if (args.includes('--help') || args.includes('-h')) {
     printHelp();
     return;
   }
 
   if (args.includes('--status')) {
-    const status = getInstallStatus();
+    const status = getInstallStatus({ homeDir });
     process.stdout.write(`=== Apex Token Shield Status ===\n`);
     process.stdout.write(`Engine Installed : ${status.engineInstalled ? 'YES' : 'NO'} (${status.stateDir})\n`);
     process.stdout.write(`Active Targets   : ${status.activeTargets.length}\n`);
@@ -34,7 +129,8 @@ function main() {
   }
 
   if (args.includes('--uninstall')) {
-    const res = uninstallApexShield();
+    const projectDir = parseFlagValue(args, '--project');
+    const res = uninstallApexShield({ homeDir, projectDir });
     process.stdout.write(`[Apex Token Shield] Uninstalled cleanly (${res.removed.length} target(s) cleaned).\n`);
     for (const p of res.removed) {
       process.stdout.write(`  - ${p}\n`);
@@ -43,12 +139,51 @@ function main() {
   }
 
   const dryRun = args.includes('--dry-run');
-  const wsIdx = args.indexOf('--workspace');
-  const workspaceDir = wsIdx !== -1 && args[wsIdx + 1] ? args[wsIdx + 1] : null;
+  const hasAll = args.includes('--all');
+  const agentVal = parseFlagValue(args, '--agent');
+  const projectVal = parseFlagValue(args, '--project');
+  const workspaceVal = parseFlagValue(args, '--workspace');
+  const localOnly = args.includes('--local-only');
 
-  const res = installApexShield({ workspaceDir, dryRun });
+  let plan = null;
+
+  if (projectVal || (workspaceVal && localOnly)) {
+    plan = { scope: 'project', agents: [], workspaceDir: projectVal || workspaceVal };
+  } else if (agentVal) {
+    plan = {
+      scope: 'agents',
+      agents: agentVal.split(',').map((s) => s.trim()).filter(Boolean),
+      workspaceDir: workspaceVal,
+    };
+  } else if (hasAll) {
+    plan = { scope: 'all', agents: [], workspaceDir: workspaceVal };
+  } else if (workspaceVal) {
+    plan = { scope: 'project', agents: [], workspaceDir: workspaceVal };
+  } else {
+    // No explicit scope flag passed -> Never install blindly!
+    const isInteractiveHuman =
+      Boolean(process.stdin.isTTY && process.stdout.isTTY) &&
+      !process.env.APEX_TOKEN_SHIELD_TEST_HOME;
+
+    if (isInteractiveHuman) {
+      plan = await promptInteractiveTerminal(homeDir);
+      if (!plan) return;
+    } else {
+      printAgentScopeRequest(homeDir);
+      return;
+    }
+  }
+
+  const res = installApexShield({
+    homeDir,
+    scope: plan.scope,
+    agents: plan.agents,
+    workspaceDir: plan.workspaceDir,
+    dryRun,
+  });
+
   process.stdout.write(
-    `=== Apex Token Shield ${dryRun ? '(DRY RUN) ' : ''}Installed Successfully ===\n`
+    `=== Apex Token Shield ${dryRun ? '(DRY RUN) ' : ''}Installed Successfully [scope=${res.scope}] ===\n`
   );
   process.stdout.write(`Engine Home : ${res.stateDir}\n`);
   process.stdout.write(`CLI Binding : ${res.atsCommand}\n`);
@@ -62,9 +197,16 @@ function main() {
 
   if (!dryRun) {
     process.stdout.write('\n');
-    const audit = auditEnvironment({ workspaceDir: workspaceDir || process.cwd() });
+    const audit = auditEnvironment({
+      homeDir,
+      workspaceDir: plan.workspaceDir || process.cwd(),
+      stateDir: res.stateDir,
+    });
     process.stdout.write(audit.formatted + '\n');
   }
 }
 
-main();
+main().catch((err) => {
+  process.stderr.write(`[Apex Token Shield] Error: ${err.message}\n`);
+  process.exit(1);
+});

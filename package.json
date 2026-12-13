@@ -1,6 +1,6 @@
 {
   "name": "apex-token-shield",
-  "version": "1.0.0",
+  "version": "1.1.0",
   "description": "Zero-dependency hybrid token shield, surgical code slicer, log vault, and model-tier cognitive equalizer for AI coding agents (Claude Code, Codex, Antigravity, Gemini, Copilot, Cursor, Windsurf).",
   "type": "module",
   "license": "MIT",
@@ -35,7 +35,7 @@
   "scripts": {
     "test": "node --test tests/*.test.mjs",
     "benchmark": "node ./benchmarks/run-benchmark.mjs",
-    "install-global": "node ./install.mjs",
+    "install-global": "node ./install.mjs --all",
     "uninstall-global": "node ./install.mjs --uninstall",
     "status": "node ./install.mjs --status",
     "audit": "node ./bin/ats.mjs audit",

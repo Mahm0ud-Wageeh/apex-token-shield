@@ -10,6 +10,51 @@ const PACKAGE_ROOT = path.resolve(__dirname, '..');
 export const MARKER_START = '<!-- APEX-TOKEN-SHIELD:START -->';
 export const MARKER_END = '<!-- APEX-TOKEN-SHIELD:END -->';
 
+const AGENT_ALIASES = {
+  antigravity: 'antigravity',
+  gemini: 'antigravity',
+  'antigravity-gemini': 'antigravity',
+  claude: 'claude',
+  'claude-code': 'claude',
+  codex: 'codex',
+  'openai-codex': 'codex',
+  copilot: 'copilot',
+  'github-copilot': 'copilot',
+  universal: 'universal',
+  agents: 'universal',
+};
+
+export function normalizeAgentName(raw) {
+  const key = String(raw || '').trim().toLowerCase();
+  return AGENT_ALIASES[key] || null;
+}
+
+export function detectAvailableAgents(homeDir = os.homedir(), env = process.env) {
+  const resolvedHome = path.resolve(homeDir);
+  const installed = [];
+
+  if (fs.existsSync(path.join(resolvedHome, '.gemini'))) installed.push('antigravity');
+  if (fs.existsSync(path.join(resolvedHome, '.claude'))) installed.push('claude');
+  if (fs.existsSync(path.join(resolvedHome, '.codex'))) installed.push('codex');
+  if (fs.existsSync(path.join(resolvedHome, '.copilot'))) installed.push('copilot');
+  if (fs.existsSync(path.join(resolvedHome, '.agents'))) installed.push('universal');
+
+  let currentAgent = null;
+  if (env.CLAUDECODE || env.CLAUDE_PROJECT_DIR) {
+    currentAgent = 'claude';
+  } else if (env.CODEX_SANDBOX || env.CODEX_HOME || env.OPENAI_CODEX) {
+    currentAgent = 'codex';
+  } else if (env.ANTIGRAVITY_AGENT || env.GEMINI_CLI) {
+    currentAgent = 'antigravity';
+  } else if (env.COPILOT_AGENT || env.GITHUB_COPILOT) {
+    currentAgent = 'copilot';
+  } else if (installed.length === 1 && installed[0] !== 'universal') {
+    currentAgent = installed[0];
+  }
+
+  return { installed, currentAgent };
+}
+
 function copyDirRecursive(srcDir, destDir) {
   if (path.resolve(srcDir) === path.resolve(destDir)) return;
   fs.mkdirSync(destDir, { recursive: true });
@@ -73,11 +118,7 @@ function writeCliShims(binDir, atsMjsPath) {
   const shShimPath = path.join(binDir, 'ats');
 
   const winTarget = atsMjsPath.replace(/\//g, '\\');
-  fs.writeFileSync(
-    cmdShimPath,
-    `@echo off\r\nnode "${winTarget}" %*\r\n`,
-    'utf8'
-  );
+  fs.writeFileSync(cmdShimPath, `@echo off\r\nnode "${winTarget}" %*\r\n`, 'utf8');
   fs.writeFileSync(
     shShimPath,
     `#!/usr/bin/env sh\nexec node "${atsMjsPath.replace(/\\/g, '/')}" "$@"\n`,
@@ -92,7 +133,6 @@ function writeCliShims(binDir, atsMjsPath) {
 }
 
 function tryInstallInstantPathShim(homeDir, atsMjsPath) {
-  // Only install into live user PATH dir when running on the actual user home directory
   if (path.resolve(homeDir) !== path.resolve(os.homedir())) return [];
 
   const candidateDirs = [];
@@ -114,7 +154,6 @@ function tryInstallInstantPathShim(homeDir, atsMjsPath) {
     const cmdFile = path.join(dir, 'ats.cmd');
     const shFile = path.join(dir, 'ats');
 
-    // Do not overwrite an unrelated binary; only create or update our own shim
     if (fs.existsSync(shFile) && !fs.readFileSync(shFile, 'utf8').includes('apex-token-shield')) {
       continue;
     }
@@ -139,19 +178,123 @@ export function renderKernelText(atsCommand = 'ats') {
   return raw.replaceAll('{{ATS_CMD}}', atsCommand).trim();
 }
 
+function ensureGitExcludeEntry(projectDir, pattern) {
+  const excludeFile = path.join(projectDir, '.git', 'info', 'exclude');
+  if (!fs.existsSync(path.join(projectDir, '.git'))) return;
+  fs.mkdirSync(path.dirname(excludeFile), { recursive: true });
+  const cur = fs.existsSync(excludeFile) ? fs.readFileSync(excludeFile, 'utf8') : '';
+  if (!cur.split(/\r?\n/).includes(pattern)) {
+    const prefix = cur && !cur.endsWith('\n') ? '\n' : '';
+    fs.writeFileSync(excludeFile, `${cur}${prefix}${pattern}\n`, 'utf8');
+  }
+}
+
+function deployProjectScope({ projectDir, kernelBody, skillSrcDir, backupRoot, backups, installedTargets, stateDir, dryRun }) {
+  const ws = path.resolve(projectDir);
+
+  // Self-contained project engine inside .agents/apex-token-shield
+  const localEngineDir = path.join(ws, '.agents', 'apex-token-shield');
+  const localAtsMjs = path.join(localEngineDir, 'bin', 'ats.mjs');
+
+  if (!dryRun) {
+    for (const folder of ['bin', 'src', 'kernel', 'skills', 'hooks', 'templates']) {
+      copyDirRecursive(path.join(PACKAGE_ROOT, folder), path.join(localEngineDir, folder));
+    }
+    fs.copyFileSync(path.join(PACKAGE_ROOT, 'package.json'), path.join(localEngineDir, 'package.json'));
+    writeCliShims(path.join(localEngineDir, 'bin'), localAtsMjs);
+    ensureGitExcludeEntry(ws, '.agents/apex-token-shield/');
+  }
+
+  const localSkillDir = path.join(ws, '.agents', 'skills', 'using-token-shield');
+  const localRuleFile = path.join(ws, '.agents', 'rules', 'apex-token-shield.md');
+  if (!dryRun) {
+    copyDirRecursive(skillSrcDir, localSkillDir);
+    backupFileIfExists(localRuleFile, backupRoot, backups);
+    fs.mkdirSync(path.dirname(localRuleFile), { recursive: true });
+    fs.writeFileSync(localRuleFile, `${MARKER_START}\n${kernelBody}\n${MARKER_END}\n`, 'utf8');
+  }
+  installedTargets.push(
+    { agent: 'project:agents-skill', type: 'project-skill', path: localSkillDir },
+    { agent: 'project:agents-rule', type: 'project-rule', path: localRuleFile }
+  );
+
+  const wsDelimitedTargets = [
+    { agent: 'project:agents-md', path: path.join(ws, 'AGENTS.md') },
+    { agent: 'project:claude-md', path: path.join(ws, 'CLAUDE.md') },
+    { agent: 'project:copilot', path: path.join(ws, '.github', 'copilot-instructions.md') },
+    { agent: 'project:windsurf', path: path.join(ws, '.windsurfrules') },
+    { agent: 'project:cline', path: path.join(ws, '.clinerules') },
+  ];
+
+  for (const target of wsDelimitedTargets) {
+    if (!dryRun) {
+      backupFileIfExists(target.path, backupRoot, backups);
+      fs.mkdirSync(path.dirname(target.path), { recursive: true });
+      const existing = fs.existsSync(target.path) ? fs.readFileSync(target.path, 'utf8') : '';
+      fs.writeFileSync(target.path, upsertDelimitedBlock(existing, kernelBody), 'utf8');
+    }
+    installedTargets.push({ agent: target.agent, type: 'project-rule', path: target.path });
+  }
+
+  const cursorMdc = path.join(ws, '.cursor', 'rules', 'apex-token-shield.mdc');
+  if (!dryRun) {
+    backupFileIfExists(cursorMdc, backupRoot, backups);
+    fs.mkdirSync(path.dirname(cursorMdc), { recursive: true });
+    fs.copyFileSync(path.join(PACKAGE_ROOT, 'templates', 'cursor-apex-shield.mdc'), cursorMdc);
+    generateRepoMap(ws, { stateDir });
+  }
+  installedTargets.push({ agent: 'project:cursor', type: 'project-rule', path: cursorMdc });
+}
+
 export function installApexShield({
   homeDir = os.homedir(),
   stateDir,
+  scope = 'all', // 'all' | 'agents' | 'project'
+  agents = [],
   workspaceDir = null,
   dryRun = false,
 } = {}) {
   const resolvedHome = path.resolve(homeDir);
-  const resolvedState = path.resolve(stateDir || path.join(resolvedHome, '.apex-token-shield'));
   const stamp = new Date().toISOString().replace(/[:.]/g, '-');
-  const backupRoot = path.join(resolvedState, 'backups', stamp);
   const backups = [];
   const installedTargets = [];
+  const skillSrcDir = path.join(PACKAGE_ROOT, 'skills', 'using-token-shield');
 
+  // Mode 3: Strict Project-Folder-Only installation (touches ZERO global home folders!)
+  if (scope === 'project') {
+    if (!workspaceDir) {
+      throw new Error('scope="project" requires workspaceDir (--project <folder>)');
+    }
+    const ws = path.resolve(workspaceDir);
+    const projectStateDir = path.join(ws, '.agents', 'apex-token-shield');
+    const backupRoot = path.join(projectStateDir, 'backups', stamp);
+    const localAtsCommand = 'node ".agents/apex-token-shield/bin/ats.mjs"';
+    const kernelBody = renderKernelText(localAtsCommand);
+
+    deployProjectScope({
+      projectDir: ws,
+      kernelBody,
+      skillSrcDir,
+      backupRoot,
+      backups,
+      installedTargets,
+      stateDir: projectStateDir,
+      dryRun,
+    });
+
+    return {
+      scope: 'project',
+      stateDir: projectStateDir,
+      atsCommand: localAtsCommand,
+      instantShims: [],
+      backupRoot: backups.length > 0 ? backupRoot : null,
+      installedTargets,
+    };
+  }
+
+  // Global Modes: scope === 'all' OR scope === 'agents'
+  const resolvedState = path.resolve(stateDir || path.join(resolvedHome, '.apex-token-shield'));
+  const backupRoot = path.join(resolvedState, 'backups', stamp);
   const installedAtsMjs = path.join(resolvedState, 'bin', 'ats.mjs');
 
   if (!dryRun) {
@@ -169,16 +312,38 @@ export function installApexShield({
       : `node "${installedAtsMjs.replace(/\\/g, '/')}"`;
 
   const kernelBody = renderKernelText(atsCommand);
-  const skillSrcDir = path.join(PACKAGE_ROOT, 'skills', 'using-token-shield');
 
-  // 1. Universal ~/.agents/skills (recognized by Codex, Copilot CLI, Gemini CLI)
-  const universalSkillDest = path.join(resolvedHome, '.agents', 'skills', 'using-token-shield');
-  if (!dryRun) copyDirRecursive(skillSrcDir, universalSkillDest);
-  installedTargets.push({ agent: 'universal-agents', type: 'skill', path: universalSkillDest });
+  const selectedSet = new Set(
+    scope === 'agents'
+      ? agents.map(normalizeAgentName).filter(Boolean)
+      : ['universal', 'antigravity', 'codex', 'claude', 'copilot']
+  );
+
+  if (scope === 'agents' && selectedSet.size === 0) {
+    throw new Error(
+      'No valid agent specified for --agent. Valid names: antigravity (or gemini), claude, codex, copilot, universal'
+    );
+  }
+
+  const shouldInstallAgent = (agentKey, rootDir) => {
+    if (!selectedSet.has(agentKey)) return false;
+    // When user explicitly selected an agent via --agent, create its config dir even if new
+    if (scope === 'agents') return true;
+    // In --all mode, always install universal ~/.agents, and install others if detected on disk
+    return agentKey === 'universal' || fs.existsSync(rootDir);
+  };
+
+  // 1. Universal ~/.agents/skills
+  const universalRoot = path.join(resolvedHome, '.agents');
+  if (shouldInstallAgent('universal', universalRoot)) {
+    const universalSkillDest = path.join(universalRoot, 'skills', 'using-token-shield');
+    if (!dryRun) copyDirRecursive(skillSrcDir, universalSkillDest);
+    installedTargets.push({ agent: 'universal-agents', type: 'skill', path: universalSkillDest });
+  }
 
   // 2. Antigravity / Gemini (~/.gemini/config)
   const geminiRoot = path.join(resolvedHome, '.gemini');
-  if (fs.existsSync(geminiRoot)) {
+  if (shouldInstallAgent('antigravity', geminiRoot)) {
     const geminiRule = path.join(geminiRoot, 'config', 'rules', 'apex-token-shield.md');
     const geminiSkill = path.join(geminiRoot, 'config', 'skills', 'using-token-shield');
     if (!dryRun) {
@@ -195,10 +360,11 @@ export function installApexShield({
 
   // 3. OpenAI Codex CLI (~/.codex)
   const codexRoot = path.join(resolvedHome, '.codex');
-  if (fs.existsSync(codexRoot)) {
+  if (shouldInstallAgent('codex', codexRoot)) {
     const codexAgentsMd = path.join(codexRoot, 'AGENTS.md');
     const codexSkill = path.join(codexRoot, 'skills', 'using-token-shield');
     if (!dryRun) {
+      fs.mkdirSync(codexRoot, { recursive: true });
       backupFileIfExists(codexAgentsMd, backupRoot, backups);
       const existing = fs.existsSync(codexAgentsMd) ? fs.readFileSync(codexAgentsMd, 'utf8') : '';
       fs.writeFileSync(codexAgentsMd, upsertDelimitedBlock(existing, kernelBody), 'utf8');
@@ -210,12 +376,13 @@ export function installApexShield({
     );
   }
 
-  // 4. Claude Code (~/.claude) — carefully preserves @RTK.md or any user rules!
+  // 4. Claude Code (~/.claude)
   const claudeRoot = path.join(resolvedHome, '.claude');
-  if (fs.existsSync(claudeRoot)) {
+  if (shouldInstallAgent('claude', claudeRoot)) {
     const claudeMd = path.join(claudeRoot, 'CLAUDE.md');
     const claudeSkill = path.join(claudeRoot, 'skills', 'using-token-shield');
     if (!dryRun) {
+      fs.mkdirSync(claudeRoot, { recursive: true });
       backupFileIfExists(claudeMd, backupRoot, backups);
       const existing = fs.existsSync(claudeMd) ? fs.readFileSync(claudeMd, 'utf8') : '';
       fs.writeFileSync(claudeMd, upsertDelimitedBlock(existing, kernelBody), 'utf8');
@@ -229,9 +396,10 @@ export function installApexShield({
 
   // 5. GitHub Copilot (~/.copilot)
   const copilotRoot = path.join(resolvedHome, '.copilot');
-  if (fs.existsSync(copilotRoot)) {
+  if (shouldInstallAgent('copilot', copilotRoot)) {
     const copilotMd = path.join(copilotRoot, 'copilot-instructions.md');
     if (!dryRun) {
+      fs.mkdirSync(copilotRoot, { recursive: true });
       backupFileIfExists(copilotMd, backupRoot, backups);
       const existing = fs.existsSync(copilotMd) ? fs.readFileSync(copilotMd, 'utf8') : '';
       fs.writeFileSync(copilotMd, upsertDelimitedBlock(existing, kernelBody), 'utf8');
@@ -239,33 +407,18 @@ export function installApexShield({
     installedTargets.push({ agent: 'github-copilot', type: 'rule', path: copilotMd });
   }
 
-  // 6. Optional Workspace-level installation (Copilot repo instructions, Cursor, Windsurf, Cline, Repo Map)
+  // 6. Optional additional workspace rules alongside global install
   if (workspaceDir) {
-    const ws = path.resolve(workspaceDir);
-    const wsDelimitedTargets = [
-      { agent: 'workspace:copilot', path: path.join(ws, '.github', 'copilot-instructions.md') },
-      { agent: 'workspace:windsurf', path: path.join(ws, '.windsurfrules') },
-      { agent: 'workspace:cline', path: path.join(ws, '.clinerules') },
-    ];
-
-    for (const target of wsDelimitedTargets) {
-      if (!dryRun) {
-        backupFileIfExists(target.path, backupRoot, backups);
-        fs.mkdirSync(path.dirname(target.path), { recursive: true });
-        const existing = fs.existsSync(target.path) ? fs.readFileSync(target.path, 'utf8') : '';
-        fs.writeFileSync(target.path, upsertDelimitedBlock(existing, kernelBody), 'utf8');
-      }
-      installedTargets.push({ agent: target.agent, type: 'workspace-rule', path: target.path });
-    }
-
-    const cursorMdc = path.join(ws, '.cursor', 'rules', 'apex-token-shield.mdc');
-    if (!dryRun) {
-      backupFileIfExists(cursorMdc, backupRoot, backups);
-      fs.mkdirSync(path.dirname(cursorMdc), { recursive: true });
-      fs.copyFileSync(path.join(PACKAGE_ROOT, 'templates', 'cursor-apex-shield.mdc'), cursorMdc);
-      generateRepoMap(ws, { stateDir: resolvedState });
-    }
-    installedTargets.push({ agent: 'workspace:cursor', type: 'workspace-rule', path: cursorMdc });
+    deployProjectScope({
+      projectDir: workspaceDir,
+      kernelBody,
+      skillSrcDir,
+      backupRoot,
+      backups,
+      installedTargets,
+      stateDir: resolvedState,
+      dryRun,
+    });
   }
 
   if (!dryRun) {
@@ -273,6 +426,7 @@ export function installApexShield({
     const manifest = {
       installedAt: new Date().toISOString(),
       version: '1.0.0',
+      scope,
       atsCommand,
       instantShims,
       backupRoot: backups.length > 0 ? backupRoot : null,
@@ -287,6 +441,7 @@ export function installApexShield({
   }
 
   return {
+    scope,
     stateDir: resolvedState,
     atsCommand,
     instantShims,
@@ -295,10 +450,47 @@ export function installApexShield({
   };
 }
 
-export function uninstallApexShield({ homeDir = os.homedir(), stateDir } = {}) {
+export function uninstallApexShield({ homeDir = os.homedir(), stateDir, projectDir = null } = {}) {
+  const removed = [];
+
+  if (projectDir) {
+    const ws = path.resolve(projectDir);
+    for (const file of [
+      path.join(ws, 'AGENTS.md'),
+      path.join(ws, 'CLAUDE.md'),
+      path.join(ws, '.github', 'copilot-instructions.md'),
+      path.join(ws, '.windsurfrules'),
+      path.join(ws, '.clinerules'),
+    ]) {
+      if (!fs.existsSync(file)) continue;
+      const before = fs.readFileSync(file, 'utf8');
+      const after = removeDelimitedBlock(before);
+      if (after !== before.replace(/\r\n/g, '\n')) {
+        if (after.trim().length === 0) {
+          fs.rmSync(file, { force: true });
+        } else {
+          fs.writeFileSync(file, after, 'utf8');
+        }
+        removed.push(file);
+      }
+    }
+    for (const p of [
+      path.join(ws, '.agents', 'apex-token-shield'),
+      path.join(ws, '.agents', 'skills', 'using-token-shield'),
+      path.join(ws, '.agents', 'rules', 'apex-token-shield.md'),
+      path.join(ws, '.cursor', 'rules', 'apex-token-shield.mdc'),
+      path.join(ws, '.git', 'info', 'apex-map.md'),
+    ]) {
+      if (fs.existsSync(p)) {
+        fs.rmSync(p, { recursive: true, force: true });
+        removed.push(p);
+      }
+    }
+    return { removed };
+  }
+
   const resolvedHome = path.resolve(homeDir);
   const resolvedState = path.resolve(stateDir || path.join(resolvedHome, '.apex-token-shield'));
-  const removed = [];
 
   const delimitedFiles = [
     path.join(resolvedHome, '.codex', 'AGENTS.md'),

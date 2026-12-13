@@ -84,18 +84,19 @@ Live End-to-End Subagent Session Benchmark (including full system prompt, skill 
 
 ---
 
-## 1-Command Universal Install (Installs Everything)
+## 1-Command Smart Interactive Install (Never Installs Blindly)
 
-One single command on **Windows, macOS, and Linux** installs the **entire suite** automatically—the Always-On Micro-Kernel, the `ats` CLI Engine + instant `PATH` shim, and the Universal Skill across all detected AI agents:
+Paste one universal command into **your AI Agent's chat** or **your terminal** on Windows, macOS, or Linux:
 
 ```bash
 npx -y github:Mahm0ud-Wageeh/apex-token-shield
 ```
 
-### Optional: Install Into a Shared Team Repository
-```bash
-npx -y github:Mahm0ud-Wageeh/apex-token-shield --workspace .
-```
+**What happens next?** It **never modifies your system blindly**. Instead, it auto-detects the AI tools on your machine and asks you to choose your preferred scope:
+
+1. **All AI Tools on Your Machine (Global)** — `npx -y github:Mahm0ud-Wageeh/apex-token-shield --all`
+2. **Global Folder of a Specific Tool Only** — `npx -y github:Mahm0ud-Wageeh/apex-token-shield --agent <antigravity|claude|codex|copilot|universal>`
+3. **A Specific Project Folder Only (Zero Global Changes)** — `npx -y github:Mahm0ud-Wageeh/apex-token-shield --project "./your-project"`
 Deploys `.github/copilot-instructions.md`, `.cursor/rules/apex-token-shield.mdc`, `.windsurfrules`, `.clinerules`, and generates `.git/info/apex-map.md` (zero `git status` pollution!).
 
 ---
