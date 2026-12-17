@@ -83,3 +83,15 @@ test('parseAndCompactDiff suppresses massive lockfile hunks while preserving sou
   assert.match(compact, /src\/auth\.ts/);
   assert.match(compact, /token\.length < 16/);
 });
+
+test('compressCommandOutput collapses passing test lines even when test title mentions error or failure', () => {
+  const raw = [
+    '✔ filter compresses stdin noise and keeps the failure (4ms)',
+    '✔ handles structured errors safely (5ms)',
+    'ℹ tests 2',
+    'ℹ pass 2',
+  ].join('\n');
+  const res = compressCommandOutput(raw, { exitCode: 0, maxLines: 20 });
+  assert.match(res.text, /Collapsed 2 passing/);
+  assert.doesNotMatch(res.text, /keeps the failure/);
+});

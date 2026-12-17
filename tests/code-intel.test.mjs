@@ -114,3 +114,10 @@ test('searchCode groups matches with enclosing symbol context and skips node_mod
     fs.rmSync(tmpDir, { recursive: true, force: true });
   }
 });
+
+test('outlineTarget handles regex literals containing braces and quotes without skewing function end lines', () => {
+  const out = outlineTarget(path.resolve('src/code-intel.mjs'), { recordTelemetry: false });
+  const m = out.match(/L(\d+)-L(\d+): function parseJsonSymbols/);
+  assert.ok(m, 'parseJsonSymbols should appear in outline');
+  assert.ok(Number(m[2]) - Number(m[1]) < 90, `parseJsonSymbols span too large: L${m[1]}-L${m[2]}`);
+});
