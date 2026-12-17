@@ -6,6 +6,7 @@ import { generateRepoMap } from './repo-map.mjs';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const PACKAGE_ROOT = path.resolve(__dirname, '..');
+const PACKAGE_VERSION = JSON.parse(fs.readFileSync(path.join(PACKAGE_ROOT, 'package.json'), 'utf8')).version;
 
 export const MARKER_START = '<!-- APEX-TOKEN-SHIELD:START -->';
 export const MARKER_END = '<!-- APEX-TOKEN-SHIELD:END -->';
@@ -613,7 +614,7 @@ export function installApexShield({
     fs.mkdirSync(resolvedState, { recursive: true });
     const manifest = {
       installedAt: new Date().toISOString(),
-      version: '1.0.0',
+      version: PACKAGE_VERSION,
       scope,
       atsCommand,
       atsOnPath,

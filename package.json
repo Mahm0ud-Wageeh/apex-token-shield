@@ -1,6 +1,6 @@
 {
   "name": "apex-token-shield",
-  "version": "1.0.0",
+  "version": "1.0.1",
   "description": "Zero-dependency token shield for AI coding agents and desktop apps: built-in MCP server, one-call surgical reads, filtered shell output, multi-model playbook, and honest billed-context math.",
   "type": "module",
   "license": "MIT",
@@ -43,7 +43,8 @@
     "uninstall-global": "node ./install.mjs --uninstall",
     "status": "node ./install.mjs --status",
     "audit": "node ./bin/ats.mjs audit",
-    "gain": "node ./bin/ats.mjs gain"
+    "gain": "node ./bin/ats.mjs gain",
+    "release:patch": "npm test && npm version patch && git push origin main --follow-tags && npm publish --access public"
   },
   "keywords": [
     "ai-agents",

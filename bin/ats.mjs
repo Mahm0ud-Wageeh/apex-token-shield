@@ -2,6 +2,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import process from 'node:process';
+import { fileURLToPath } from 'node:url';
 import { contextBundle, outlineTarget, sliceFile, searchCode } from '../src/code-intel.mjs';
 import { runFiltered, filterStream, compactGitDiff } from '../src/log-shield.mjs';
 import { generateRepoMap } from '../src/repo-map.mjs';
@@ -12,7 +13,8 @@ import { estimateTokens, formatCompactNumber } from '../src/tokens.mjs';
 import { compareStrategies, breakEvenReadTokens, DEFAULT_SESSION, kernelTax } from '../src/cost.mjs';
 import { startMcpServer } from '../src/mcp-server.mjs';
 
-const VERSION = '1.0.0';
+const PKG_PATH = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', 'package.json');
+const VERSION = JSON.parse(fs.readFileSync(PKG_PATH, 'utf8')).version;
 
 const HELP_TEXT = `Apex Token Shield (ats) v${VERSION} — surgical context for AI coding agents & desktop apps
 

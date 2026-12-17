@@ -2,6 +2,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import process from 'node:process';
 import readline from 'node:readline';
+import { fileURLToPath } from 'node:url';
 import { contextBundle, searchCode } from './code-intel.mjs';
 import { compactGitDiff, filterStream } from './log-shield.mjs';
 import { generateRepoMap } from './repo-map.mjs';
@@ -10,9 +11,13 @@ import { queryVault } from './ledger.mjs';
 import { estimateTokens, formatCompactNumber } from './tokens.mjs';
 import { compareStrategies, breakEvenReadTokens, DEFAULT_SESSION } from './cost.mjs';
 
+const PKG_VERSION = JSON.parse(
+  fs.readFileSync(path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', 'package.json'), 'utf8')
+).version;
+
 export const MCP_SERVER_INFO = {
   name: 'apex-token-shield',
-  version: '1.0.0',
+  version: PKG_VERSION,
 };
 
 export const MCP_TOOLS = [

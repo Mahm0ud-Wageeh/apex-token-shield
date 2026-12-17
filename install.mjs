@@ -1,7 +1,9 @@
 #!/usr/bin/env node
+import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import process from 'node:process';
+import { fileURLToPath } from 'node:url';
 import readline from 'node:readline/promises';
 import {
   installApexShield,
@@ -11,8 +13,12 @@ import {
 } from './src/installer.mjs';
 import { auditEnvironment, doctorEnvironment } from './src/auditor.mjs';
 
+const PKG_VERSION = JSON.parse(
+  fs.readFileSync(path.resolve(path.dirname(fileURLToPath(import.meta.url)), 'package.json'), 'utf8')
+).version;
+
 function printHelp() {
-  process.stdout.write(`Apex Token Shield Installer v1.0.0
+  process.stdout.write(`Apex Token Shield Installer v${PKG_VERSION}
 
 Usage:
   npx -y apex-token-shield
