@@ -1,29 +1,46 @@
 #!/usr/bin/env node
+import fs from 'node:fs';
+import path from 'node:path';
 import process from 'node:process';
-import { outlineTarget, sliceFile, searchCode } from '../src/code-intel.mjs';
-import { runFiltered, compactGitDiff } from '../src/log-shield.mjs';
+import { contextBundle, outlineTarget, sliceFile, searchCode } from '../src/code-intel.mjs';
+import { runFiltered, filterStream, compactGitDiff } from '../src/log-shield.mjs';
 import { generateRepoMap } from '../src/repo-map.mjs';
-import { auditEnvironment, formatGainReport, compressMarkdownRule } from '../src/auditor.mjs';
+import { auditEnvironment, formatGainReport, compressMarkdownRule, doctorEnvironment } from '../src/auditor.mjs';
 import { queryVault, resetLedger, readLedger } from '../src/ledger.mjs';
+import { estimateTokens, formatCompactNumber } from '../src/tokens.mjs';
+import { compareStrategies, breakEvenReadTokens, DEFAULT_SESSION, kernelTax } from '../src/cost.mjs';
 
-const HELP_TEXT = `Apex Token Shield (ats) v1.0.0 — Zero-Dependency Surgical Context & Token Engine
+const VERSION = '2.0.0';
 
-Usage:
-  ats outline <file|dir>               Extract symbol & start-end line skeleton (~95% fewer tokens)
-  ats slice <file> <symbol|start:end>  Extract exact function/class block or line window [--pad N]
-  ats search <pattern> [dir]           Symbol-annotated code search (skips lockfiles & build dirs)
-  ats run <command...>                 Execute command with ANSI/log compression + Overflow Vault
-  ats vault <info|grep|tail|head> [x]  Query full raw output of last truncated command (0 re-runs)
-  ats diff [git-diff-args...]          Semantic git diff with automatic lockfile hunk suppression
-  ats map [dir] [--stdout]             Build <=60-line repo memory in .git/info/apex-map.md
-  ats audit [dir] [--json]             Audit always-on global/workspace rule tax & MCP bloat
-  ats gain [--reset | --json]          Display empirical cumulative token savings telemetry
-  ats compress-rule <file> [--write]   Losslessly compress verbose Markdown rule (with backup)
-  ats help                             Show this command reference
+const HELP_TEXT = `Apex Token Shield (ats) v${VERSION} — surgical context for any AI coding agent
+
+Read
+  ats ctx <file> [symbol|start:end]   ONE call: exact block + rest-of-file index. Replaces a full read.
+  ats ctx <file>                      ONE call: structural digest (symbols + line ranges)
+  ats ctx <dir>                       Structural digest of a directory
+  ats outline <file|dir>              Symbol skeleton (kept for compatibility)
+  ats slice <file> <symbol|start:end> One block (kept for compatibility; prefer ctx)
+  ats search <pattern> [dir]          Symbol-annotated search, skips build dirs and lockfiles
+
+Run and diff
+  ats run <command...>                Run a command, collapse noise, vault the raw log
+  ats filter                          Same compressor over stdin: cmd 2>&1 | ats filter
+  ats vault <info|grep|tail|head> [x] Query the raw log of the last command (no re-run)
+  ats diff [git-diff-args...]         Diff with lockfile/generated hunks suppressed
+
+Understand and audit
+  ats map [dir] [--stdout]            Compact repo memory in .git/info/apex-map.md
+  ats audit [dir] [--json]            Per-turn rule tax, force-loads, MCP count
+  ats doctor                          Why am I seeing no savings? Checks install, PATH, usage
+  ats gain [--reset|--json]           Measured CLI savings + modelled session savings
+  ats cost <file> [symbol]            What a read costs with and without the shield
+  ats compress-rule <file> [--write]  Losslessly compress a bloated Markdown rule
+
+  ats version | ats help
 `;
 
-function parseFlagValue(args, flagName, fallback) {
-  const idx = args.indexOf(flagName);
+function flagValue(args, flag, fallback) {
+  const idx = args.indexOf(flag);
   if (idx === -1 || idx + 1 >= args.length) return fallback;
   return args[idx + 1];
 }
@@ -31,15 +48,69 @@ function parseFlagValue(args, flagName, fallback) {
 function stripFlags(args, flagsWithValues = [], booleanFlags = []) {
   const clean = [];
   for (let i = 0; i < args.length; i += 1) {
-    const arg = args[i];
-    if (flagsWithValues.includes(arg)) {
+    if (flagsWithValues.includes(args[i])) {
       i += 1;
       continue;
     }
-    if (booleanFlags.includes(arg)) continue;
-    clean.push(arg);
+    if (booleanFlags.includes(args[i])) continue;
+    clean.push(args[i]);
   }
   return clean;
+}
+
+function readStdin() {
+  try {
+    return fs.readFileSync(0, 'utf8');
+  } catch {
+    return '';
+  }
+}
+
+function costReport(filePath, symbol, { contextTokens, turnsRemaining }) {
+  const resolved = path.resolve(filePath);
+  if (!fs.existsSync(resolved)) throw new Error(`File not found: ${filePath}`);
+  const content = fs.readFileSync(resolved, 'utf8');
+  const fullTokens = estimateTokens(content);
+  const digest = contextBundle(resolved, null, { recordTelemetry: false });
+  const digestTokens = estimateTokens(digest);
+  const block = contextBundle(resolved, symbol || undefined, { recordTelemetry: false });
+  const blockTokens = estimateTokens(block);
+
+  const oneCall = compareStrategies({
+    baseline: [fullTokens],
+    shielded: [blockTokens],
+    contextTokens,
+    turnsRemaining,
+  });
+  const twoCall = compareStrategies({
+    baseline: [fullTokens],
+    shielded: [digestTokens, blockTokens],
+    contextTokens,
+    turnsRemaining,
+  });
+  const breakEven = breakEvenReadTokens({
+    contextTokens,
+    turnsRemaining,
+    outlineTokens: digestTokens,
+    sliceTokens: blockTokens,
+  });
+
+  const lines = [
+    `=== ats cost :: ${path.basename(resolved)}${symbol ? ` :: ${symbol}` : ''} ===`,
+    `Model: context ${contextTokens} tok, ${turnsRemaining} turns billed after the read (see src/cost.mjs)`,
+    '',
+    `Full read (what the agent does by default) : ${fullTokens} tok, 1 call`,
+    `ats ctx (one call, exact block)            : ${blockTokens} tok, 1 call`,
+    `outline + slice (v1's two-call pattern)    : ${digestTokens} + ${blockTokens} tok, 2 calls`,
+    '',
+    `Billed with ats ctx        : ${oneCall.shieldedBilled} vs ${oneCall.baselineBilled}  ->  ${oneCall.saved >= 0 ? 'saves' : 'COSTS'} ${formatCompactNumber(Math.abs(oneCall.saved))} tok (${oneCall.savedPct}%)`,
+    `Billed with outline+slice  : ${twoCall.shieldedBilled} vs ${twoCall.baselineBilled}  ->  ${twoCall.saved >= 0 ? 'saves' : 'COSTS'} ${formatCompactNumber(Math.abs(twoCall.saved))} tok (${twoCall.savedPct}%)`,
+    '',
+    Number.isFinite(breakEven)
+      ? `Break-even for the two-call pattern: a full read must exceed ~${Math.round(breakEven)} tok (~${Math.round(breakEven * 3.85)} chars of source) before two calls beat one.`
+      : 'Break-even: the two-call pattern cannot win at this turn horizon.',
+  ];
+  return lines.join('\n');
 }
 
 async function main() {
@@ -47,41 +118,55 @@ async function main() {
 
   try {
     switch (subcmd) {
+      case 'ctx': {
+        const pad = Number(flagValue(rest, '--pad', 2));
+        const positional = stripFlags(rest, ['--pad']);
+        if (positional.length < 1) throw new Error('Usage: ats ctx <file|dir> [symbol|start:end] [--pad N]');
+        process.stdout.write(contextBundle(positional[0], positional[1], { pad }) + '\n');
+        break;
+      }
+
       case 'outline': {
         const positional = stripFlags(rest, ['--max-files']);
-        const maxFiles = Number(parseFlagValue(rest, '--max-files', 60));
-        const target = positional[0] || '.';
-        process.stdout.write(outlineTarget(target, { maxFiles }) + '\n');
+        const maxFiles = Number(flagValue(rest, '--max-files', 60));
+        process.stdout.write(outlineTarget(positional[0] || '.', { maxFiles }) + '\n');
         break;
       }
 
       case 'slice': {
-        const pad = Number(parseFlagValue(rest, '--pad', 2));
+        const pad = Number(flagValue(rest, '--pad', 2));
         const positional = stripFlags(rest, ['--pad']);
-        if (positional.length < 2) {
-          throw new Error('Usage: ats slice <file> <symbol|start:end> [--pad N]');
-        }
+        if (positional.length < 2) throw new Error('Usage: ats slice <file> <symbol|start:end> [--pad N]');
         process.stdout.write(sliceFile(positional[0], positional[1], { pad }) + '\n');
         break;
       }
 
       case 'search': {
-        const maxMatches = Number(parseFlagValue(rest, '--max', 40));
+        const maxMatches = Number(flagValue(rest, '--max', 40));
         const positional = stripFlags(rest, ['--max']);
-        if (positional.length < 1) {
-          throw new Error('Usage: ats search <pattern> [dir] [--max N]');
-        }
+        if (positional.length < 1) throw new Error('Usage: ats search <pattern> [dir] [--max N]');
         process.stdout.write(searchCode(positional[0], positional[1] || '.', { maxMatches }) + '\n');
         break;
       }
 
       case 'run': {
-        const maxLines = Number(parseFlagValue(rest, '--max-lines', 55));
-        const cmdParts = stripFlags(rest, ['--max-lines']);
-        const cmdString = cmdParts.join(' ');
+        const maxLines = Number(flagValue(rest, '--max-lines', 45));
+        const cmdString = stripFlags(rest, ['--max-lines']).join(' ');
         const res = runFiltered(cmdString, { maxLines });
         if (res.output) process.stdout.write(res.output + '\n');
         process.exit(res.exitCode);
+        break;
+      }
+
+      case 'filter': {
+        const maxLines = Number(flagValue(rest, '--max-lines', 45));
+        const input = readStdin();
+        if (!input.trim()) {
+          process.stderr.write('[ats filter] No stdin received. Pipe a command into it: npm test 2>&1 | ats filter\n');
+          process.exit(2);
+        }
+        const res = filterStream(input, { maxLines });
+        process.stdout.write(res.text + '\n');
         break;
       }
 
@@ -106,10 +191,8 @@ async function main() {
         const stdoutOnly = rest.includes('--stdout');
         const positional = stripFlags(rest, [], ['--stdout']);
         const res = generateRepoMap(positional[0] || '.', { writeToFile: !stdoutOnly });
-        if (!stdoutOnly) {
-          process.stdout.write(`[ats map] Saved compact repo memory -> ${res.mapPath}\n`);
-        }
-        process.stdout.write(res.content);
+        if (!stdoutOnly) process.stdout.write(`[ats map] Saved compact repo memory -> ${res.mapPath}\n`);
+        process.stdout.write(res.content + '\n');
         break;
       }
 
@@ -117,11 +200,23 @@ async function main() {
         const asJson = rest.includes('--json');
         const positional = stripFlags(rest, [], ['--json']);
         const rep = auditEnvironment({ workspaceDir: positional[0] || process.cwd() });
-        if (asJson) {
-          process.stdout.write(JSON.stringify(rep, null, 2) + '\n');
-        } else {
-          process.stdout.write(rep.formatted + '\n');
-        }
+        process.stdout.write(asJson ? JSON.stringify(rep, null, 2) + '\n' : rep.formatted + '\n');
+        break;
+      }
+
+      case 'doctor': {
+        const asJson = rest.includes('--json');
+        const rep = doctorEnvironment({ workspaceDir: process.cwd() });
+        process.stdout.write(asJson ? JSON.stringify(rep.checks, null, 2) + '\n' : rep.formatted + '\n');
+        break;
+      }
+
+      case 'cost': {
+        const positional = stripFlags(rest, ['--ctx', '--turns']);
+        if (!positional[0]) throw new Error('Usage: ats cost <file> [symbol] [--ctx N] [--turns N]');
+        const contextTokens = Number(flagValue(rest, '--ctx', DEFAULT_SESSION.contextTokens));
+        const turnsRemaining = Number(flagValue(rest, '--turns', DEFAULT_SESSION.turnsRemaining));
+        process.stdout.write(costReport(positional[0], positional[1], { contextTokens, turnsRemaining }) + '\n');
         break;
       }
 
@@ -135,16 +230,32 @@ async function main() {
           process.stdout.write(JSON.stringify(readLedger(), null, 2) + '\n');
           break;
         }
+        const ledger = readLedger();
         process.stdout.write(formatGainReport() + '\n');
+        // Modelled session saving, clearly separated from the measured CLI numbers above.
+        const modelled = compareStrategies({
+          baseline: [ledger.totalRawTokens],
+          shielded: [ledger.totalOutTokens],
+          contextTokens: DEFAULT_SESSION.contextTokens,
+          turnsRemaining: DEFAULT_SESSION.turnsRemaining,
+        });
+        process.stdout.write(
+          `\nModelled billed-context saving: ~${formatCompactNumber(modelled.saved)} tok ` +
+            `(context ${DEFAULT_SESSION.contextTokens}, ${DEFAULT_SESSION.turnsRemaining} turns). ` +
+            'Model, not measurement — see src/cost.mjs.\n'
+        );
+        if (ledger.totalCalls === 0) {
+          process.stdout.write(
+            'Ledger is empty: the CLI has never run here. That is why you see no result — run `ats doctor`.\n'
+          );
+        }
         break;
       }
 
       case 'compress-rule': {
         const writeChanges = rest.includes('--write');
         const positional = stripFlags(rest, [], ['--write']);
-        if (!positional[0]) {
-          throw new Error('Usage: ats compress-rule <file> [--write]');
-        }
+        if (!positional[0]) throw new Error('Usage: ats compress-rule <file> [--write]');
         const res = compressMarkdownRule(positional[0], { writeChanges });
         process.stdout.write(
           `[ats compress-rule] ${res.filePath}: ~${res.beforeTokens} -> ~${res.afterTokens} tok (saved ~${res.savedTokens} tok)${
@@ -153,6 +264,12 @@ async function main() {
         );
         break;
       }
+
+      case 'version':
+      case '--version':
+      case '-v':
+        process.stdout.write(`ats ${VERSION}\n`);
+        break;
 
       case 'help':
       case '--help':

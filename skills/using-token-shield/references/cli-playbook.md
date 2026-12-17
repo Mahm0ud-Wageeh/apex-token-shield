@@ -1,73 +1,63 @@
-# Apex Token Shield (`ats`) — Deep CLI & Multi-Agent Playbook
+# ats CLI playbook
 
-## 1. Resolving the `ats` Binary Across Environments
+Recipes for the cases the kernel cannot cover in 54 tokens. Every number here comes from `npm run benchmark`; run it yourself before quoting it.
 
-When installed globally via `install.mjs`, `ats` is available at:
-- **PATH Shim:** `ats` (via `~/.apex-token-shield/bin`)
-- **Direct Node Fallback (works even without PATH reload):**
-  - POSIX: `node "$HOME/.apex-token-shield/bin/ats.mjs"`
-  - Windows PowerShell: `node "$HOME/.apex-token-shield/bin/ats.mjs"`
+## Why one call beats two
 
----
+An agent re-sends its whole context every turn. If the context is 14k tokens and six turns remain, a call that appends `F` tokens costs about `7 x F` billed tokens. A second round trip re-bills the whole 14k context on top of whatever the first call returned.
 
-## 2. Subcommand Playbook
+So `ats ctx` exists: one call that returns the exact block plus a compact index of the rest of the file. `outline` followed by `slice` is the same information at roughly one extra context re-bill. On a 375-line file that is a few thousand tokens; on a 100-line file it is a net loss.
 
-### `ats outline <file|dir> [--max-files 60]`
-Computes start and end line numbers (`L<start>-L<end>`) across TypeScript, JavaScript, JSX/TSX, Python, Go, Rust, Java, C#, C/C++, PHP, and Markdown while ignoring braces inside strings/comments and Python docstrings.
+Rule of thumb from `ats cost`: the two-call pattern only pays once a full read exceeds about 2,500 tokens (roughly 700-900 lines of code) with six turns left.
+
+## Reading
 
 ```bash
-ats outline src/
-ats outline src/payments/stripe.ts
+ats ctx src/billing.ts                    # symbol map: names, line ranges
+ats ctx src/billing.ts settleInvoice      # exact block + index of the rest
+ats ctx src/billing.ts 140:185            # exact window
+ats ctx src/billing.ts settleInvoice --pad 0
 ```
 
-### `ats slice <file> <symbol|start:end> [--pad 2]`
-Extracts the exact body of a named function, method, class, interface, or explicit line window (`40:85`).
+`ctx` never prints a file you did not ask for. If a symbol is missing it lists what is available instead of dumping the file.
+
+## Running and diffing
 
 ```bash
-ats slice src/payments/stripe.ts handleWebhook
-ats slice src/payments/stripe.ts 120:155 --pad 0
-```
-
-### `ats search <pattern> [dir] [--max 40]`
-Regex or literal search that automatically skips `node_modules`, `.git`, `dist`, `build`, `.next`, `vendor`, `coverage`, minified bundles, and lockfiles, annotating every hit with its enclosing function/class and line bounds.
-
-```bash
-ats search "createHmac" src/
-```
-
-### `ats run <command...> [--max-lines 55]` & `ats vault`
-Runs noisy commands with `NO_COLOR=1`, strips ANSI/spinners, collapses passing test lines, deduplicates warnings (`[x30]`), preserves all failure frames, and stores the full unfiltered output in `~/.apex-token-shield/vault/latest.log`.
-
-```bash
-ats run "npm test"
-ats vault info
-ats vault grep "AssertionError"
-ats vault tail 50
-```
-
-### `ats diff [git-diff-args...]`
-Produces a file-level `+added/-removed` summary and automatically suppresses massive lockfile/bundle hunks (`package-lock.json`, `pnpm-lock.yaml`, `Cargo.lock`, `*.min.js`) while showing real source hunks.
-
-```bash
-ats diff
+ats run "npm test"                 # collapsed output, raw log in the vault
+ats run "pytest -q"
+npm test 2>&1 | ats filter         # hook-free: any command, any agent
+ats diff                           # lockfile and generated hunks suppressed
 ats diff --staged
-ats diff HEAD~1
+ats vault info                     # what the last run stored
+ats vault grep "AssertionError"    # the raw line, no re-run
+ats vault tail 40
 ```
 
-### `ats map [dir] [--stdout]`
-Generates a `<=60`-line architectural memory file at `.git/info/apex-map.md` (zero `git status` noise!) or `.agents/apex-map.md`.
+`ats run` keeps every failure, warning and summary line, collapses passes and duplicate noise, and writes the full log to `~/.apex-token-shield/vault/latest.log`. The vault is the reason a filtered run is safe: nothing is lost, it is just not billed every turn.
 
-### `ats audit [dir] [--json]`, `ats gain [--reset]`, `ats compress-rule <file> [--write]`
-- `ats audit`: Measures always-on per-turn token overhead across `~/.gemini`, `~/.claude`, `~/.codex`, `~/.copilot`, workspace rules, `@file` force-loads, and configured MCP server count.
-- `ats gain`: Shows empirical token savings accumulated across `outline`, `slice`, `search`, `run`, `diff`, and `map`.
-- `ats compress-rule <file> --write`: Creates a timestamped backup and losslessly removes decorative dividers, redundant blank lines, and verbose prose filler while keeping fenced code blocks and Arabic/RTL markers byte-for-byte intact.
+## Diagnosing "I see no savings"
 
----
+```bash
+ats doctor     # is ats on PATH, is the block installed, has the CLI ever run
+ats gain       # measured CLI savings, then modelled session savings
+ats cost src/big-file.ts someFunction   # this file, with and without the shield
+```
 
-## 3. Inline Bracket Mode Switches
+`ats doctor` separates the three causes that look identical from the outside: the CLI never ran, the CLI ran but the block is not installed, or the block is installed but `ats` does not resolve on PATH.
 
-Users can include any tag anywhere in a prompt:
-- `[eco]` — Maximum economy: `<=4`-line direct response, zero commentary, minimal surgical tool calls.
-- `[max]` — Maximum depth: Exhaustive invariant, security, concurrency, and edge-case verification while keeping file reads and logs 100% surgical.
-- `[map]` — Run `ats map` immediately to build/refresh repository memory.
-- `[audit]` — Run `ats audit` and `ats gain` and present the token efficiency summary.
+## Auditing what you already pay
+
+```bash
+ats audit                    # per-turn rule tax, @file force-loads, MCP server count
+ats audit --json
+ats compress-rule ~/.codex/AGENTS.md            # dry run
+ats compress-rule ~/.codex/AGENTS.md --write    # timestamped backup first
+ats map                      # .git/info/apex-map.md, 60 lines, no git status noise
+```
+
+`ats audit` reports the shield's own block alongside everything else. If the block costs more per turn than the reads it prevents, it is a net loss and should be trimmed.
+
+## Modes
+
+`[eco]` caps output at four lines. `[max]` asks for exhaustive edge-case verification while keeping reads surgical. Neither changes the I/O rules above.

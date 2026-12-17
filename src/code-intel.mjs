@@ -509,3 +509,89 @@ export function searchCode(pattern, targetPath = '.', { maxMatches = 40, recordT
   }
   return output;
 }
+
+/**
+ * One-call context. This is the primary command in v2.
+ *
+ * v1 made the agent call `outline` and then `slice`: two round trips. In a
+ * chat-completion loop every round trip re-bills the whole context, so the
+ * second call routinely cost more than the tokens it saved. `ctx` returns the
+ * same information in a single payload that replaces a full read one-for-one.
+ *
+ * @param {string} filePath
+ * @param {string} [query]      symbol name or start:end range
+ * @param {object} [opts]
+ */
+export function contextBundle(filePath, query, { pad = 2, indexLimit = 6, recordTelemetry = true, stateDir } = {}) {
+  const resolved = path.resolve(filePath);
+  if (!fs.existsSync(resolved)) {
+    throw new Error(`File not found: ${filePath}`);
+  }
+  const stat = fs.statSync(resolved);
+  if (stat.isDirectory()) {
+    const output = outlineTarget(resolved, { recordTelemetry, stateDir });
+    return `${output}\n# next: ats ctx <file> <symbol> for one exact block (one call, no outline pass)`;
+  }
+
+  const content = fs.readFileSync(resolved, 'utf8');
+  const { lines, symbols } = parseFileSymbols(content, resolved);
+  const base = path.basename(resolved);
+  const safePad = Math.max(0, Number(pad) || 0);
+
+  // No target: a structural digest of this file, still one call.
+  if (!query) {
+    if (symbols.length === 0) {
+      const head = lines.slice(0, 40).map((l, i) => `L${i + 1}: ${l}`);
+      const output = `# ${base} (${lines.length}L, no symbols detected) — first 40L\n${head.join('\n')}`;
+      if (recordTelemetry) recordSavings({ cmd: 'ctx', rawText: content, outText: output, stateDir });
+      return output;
+    }
+    const symLines = symbols.map((s) => `  L${s.startLine}-L${s.endLine}: ${s.signature}`);
+    const output = `# ${base} (${lines.length}L, ${symbols.length} symbols)\n${symLines.join('\n')}`;
+    if (recordTelemetry) recordSavings({ cmd: 'ctx', rawText: content, outText: output, stateDir });
+    return output;
+  }
+
+  let startLine = 1;
+  let endLine = lines.length;
+  let headerLabel = String(query);
+  let target = null;
+
+  const rangeMatch = String(query).match(/^(\d+)(?:[:-](\d+))?$/);
+  if (rangeMatch) {
+    const s = Number(rangeMatch[1]);
+    const e = rangeMatch[2] ? Number(rangeMatch[2]) : s + 40;
+    startLine = Math.max(1, s - safePad);
+    endLine = Math.min(lines.length, Math.max(s, e) + safePad);
+    headerLabel = `lines ${startLine}-${endLine}`;
+  } else {
+    const q = String(query);
+    target =
+      symbols.find((s) => s.name === q) ||
+      symbols.find((s) => s.name.toLowerCase() === q.toLowerCase()) ||
+      symbols.find((s) => s.name.toLowerCase().includes(q.toLowerCase()));
+    if (!target) {
+      const available = symbols.slice(0, 12).map((s) => `${s.name}(L${s.startLine})`).join(', ');
+      return `# ${base} :: symbol "${q}" not found. Available: ${available || 'none'}`;
+    }
+    startLine = Math.max(1, target.startLine - safePad);
+    endLine = Math.min(lines.length, target.endLine + safePad);
+    headerLabel = `${target.signature} [L${target.startLine}-L${target.endLine}]`;
+  }
+
+  const body = [];
+  for (let ln = startLine; ln <= endLine; ln += 1) body.push(`L${ln}: ${lines[ln - 1]}`);
+
+  // A cheap index of the rest of the file, so one call also answers "where else".
+  const others = symbols.filter((s) => !target || s.startLine !== target.startLine || s.name !== target.name);
+  let indexLine = '';
+  if (others.length > 0) {
+    const shown = others.slice(0, indexLimit).map((s) => `${s.name} L${s.startLine}-L${s.endLine}`);
+    const rest = others.length - shown.length;
+    indexLine = `\n# rest of ${base} (${lines.length}L): ${shown.join(' | ')}${rest > 0 ? ` | +${rest} more` : ''}`;
+  }
+
+  const output = `# ${base} :: ${headerLabel}\n${body.join('\n')}${indexLine}`;
+  if (recordTelemetry) recordSavings({ cmd: 'ctx', rawText: content, outText: output, stateDir });
+  return output;
+}

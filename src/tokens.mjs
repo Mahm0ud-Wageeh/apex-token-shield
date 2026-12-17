@@ -46,12 +46,18 @@ const GENERATED_SUFFIXES = [
   '.snap',
 ];
 
-const ASCII_CHARS_PER_TOKEN = 3.85;
+const ASCII_CHARS_PER_TOKEN = 4.2;
 const NON_ASCII_CHARS_PER_TOKEN = 1.85;
 
 /**
- * Estimates BPE token count accurately across mixed ASCII (code/English)
- * and multibyte scripts (Arabic, CJK, Cyrillic, symbols).
+ * Zero-dependency BPE estimate across mixed ASCII (code/English) and
+ * multibyte scripts (Arabic, CJK, Cyrillic, symbols).
+ *
+ * The ASCII divisor is calibrated against tiktoken o200k_base over this
+ * repository: +0.3% mean error, 6.2% mean absolute error across 27 files.
+ * See benchmarks/tokenizer-calibration.json and benchmarks/calibrate.py.
+ * v1 used 3.85, which overestimated by about 8% and inflated every number
+ * the tool printed.
  */
 export function estimateTokens(text) {
   if (!text) return 0;

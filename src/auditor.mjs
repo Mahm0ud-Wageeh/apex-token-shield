@@ -268,3 +268,102 @@ export function compressMarkdownRule(filePath, { writeChanges = false, backupDir
     compressedContent,
   };
 }
+
+function commandOnPath(binName, envPath = process.env.PATH || '') {
+  const exts = process.platform === 'win32' ? ['.cmd', '.exe', '.bat', ''] : [''];
+  for (const dir of envPath.split(path.delimiter)) {
+    if (!dir) continue;
+    for (const ext of exts) {
+      const candidate = path.join(dir, `${binName}${ext}`);
+      try {
+        if (fs.existsSync(candidate)) return candidate;
+      } catch {
+        // unreadable PATH entry
+      }
+    }
+  }
+  return null;
+}
+
+/**
+ * Diagnose the two failures v1 could not report on: the CLI never running
+ * (so the ledger stays at zero and the user sees "no result"), and the
+ * always-on block taxing every turn without ever being used.
+ */
+export function doctorEnvironment({ homeDir = os.homedir(), workspaceDir = process.cwd(), stateDir } = {}) {
+  const checks = [];
+  const nodeMajor = Number(process.versions.node.split('.')[0]);
+  checks.push({
+    id: 'node',
+    ok: nodeMajor >= 18,
+    detail: `node ${process.versions.node}`,
+    fix: nodeMajor >= 18 ? null : 'Upgrade Node to 18 or newer.',
+  });
+
+  const atsPath = commandOnPath('ats');
+  checks.push({
+    id: 'ats-on-path',
+    ok: Boolean(atsPath),
+    detail: atsPath || '`ats` is not on PATH',
+    fix: atsPath
+      ? null
+      : 'Reinstall with `npx -y github:Mahm0ud-Wageeh/apex-token-shield --agent <tool>`, or add the shim directory to PATH. Until this passes every instruction the agent reads about `ats` fails as "command not found".',
+  });
+
+  const ledger = readLedger(stateDir);
+  checks.push({
+    id: 'cli-actually-used',
+    ok: ledger.totalCalls > 0,
+    detail: ledger.totalCalls > 0 ? `${ledger.totalCalls} calls recorded` : 'ledger is empty — the CLI has never run on this machine',
+    fix:
+      ledger.totalCalls > 0
+        ? null
+        : 'This is the "no result" symptom: the agent is not calling the CLI, so nothing is filtered. Check the always-on block is present and that `ats` resolves.',
+  });
+
+  const audit = auditEnvironment({ homeDir, workspaceDir, stateDir });
+  const kernel = audit.items.find((i) => /APEX-TOKEN-SHIELD|apex-token-shield/.test(fs.existsSync(i.filePath) ? fs.readFileSync(i.filePath, 'utf8') : ''));
+  const kernelFile = audit.items.find((i) => {
+    if (!fs.existsSync(i.filePath)) return false;
+    return fs.readFileSync(i.filePath, 'utf8').includes('APEX-TOKEN-SHIELD:START');
+  });
+  checks.push({
+    id: 'kernel-installed',
+    ok: Boolean(kernelFile),
+    detail: kernelFile ? kernelFile.filePath : 'no always-on block found in any agent instruction file',
+    fix: kernelFile ? null : 'Run the installer for your agent (--agent codex / claude / antigravity).',
+  });
+
+  const kernelTokens = kernelFile ? kernelFile.tokens : 0;
+  const inflatedByPath = kernelTokens > 70 && !atsPath;
+  checks.push({
+    id: 'kernel-budget',
+    ok: kernelTokens <= 70,
+    detail: inflatedByPath
+      ? `${kernelTokens} tokens/turn (includes the absolute CLI path because \`ats\` is not on PATH)`
+      : `${kernelTokens} tokens/turn always on`,
+    fix:
+      kernelTokens <= 70
+        ? null
+        : inflatedByPath
+          ? 'Fix PATH first: the block then drops to about 58 tokens/turn. Until then it carries the full node invocation on every turn.'
+          : 'The block is larger than the 70-token budget. Run `ats audit` and trim it; every turn of every session pays this.',
+  });
+
+  return { checks, kernelTokens, ledger, audit, formatted: formatDoctor(checks) };
+}
+
+export function formatDoctor(checks) {
+  const lines = ['=== Apex Token Shield :: Doctor ==='];
+  for (const c of checks) {
+    lines.push(`${c.ok ? 'PASS' : 'FAIL'}  ${c.id.padEnd(18)} ${c.detail}`);
+  }
+  const failing = checks.filter((c) => !c.ok);
+  if (failing.length === 0) {
+    lines.push('', 'All checks passed.');
+  } else {
+    lines.push('', 'Fixes:');
+    for (const c of failing) lines.push(`  - ${c.fix}`);
+  }
+  return lines.join('\n');
+}

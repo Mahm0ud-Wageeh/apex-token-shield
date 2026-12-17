@@ -5,7 +5,9 @@ import { recordSavings, saveToVault } from './ledger.mjs';
 // eslint-disable-next-line no-control-regex
 const ANSI_REGEX = /\u001b\[[0-9;?]*[A-Za-z]|\u001b\][^\u0007]*\u0007/g;
 
-const PASS_LINE_REGEX = /^(?:\s*(?:✔|✓|PASS|ok\s+\d+|test\s+.*\.\.\.\s*ok)\b)/i;
+// v1 anchored a \b after every alternative, so the most common pass lines
+// ("✔ some test name") never matched and were never collapsed.
+const PASS_LINE_REGEX = /^\s*(?:✔|✓|PASS\b|ok\s+\d+\b|test\s+.*\.\.\.\s*ok\b)/i;
 const ERROR_SIGNAL_REGEX = /(?:✖|✗|FAIL|ERROR|ERR_|Exception|Traceback|AssertionError|SyntaxError|TypeError|ReferenceError|panic:|fatal:|warning:|DeprecationWarning|^\s+at\s+\S+)/i;
 const SUMMARY_LINE_REGEX = /^(?:\s*(?:ℹ|Tests?:|Test Suites?:|Suites?:|Ran \d+ tests|test result:|passed|failed|\d+ passing|\d+ failing))/i;
 
@@ -218,4 +220,17 @@ export function compactGitDiff(gitArgs = [], { cwd = process.cwd(), stateDir, re
     recordSavings({ cmd: 'diff', rawText: raw, outText: compact, stateDir });
   }
   return compact;
+}
+
+/**
+ * Filter stdin with the same compressor `ats run` uses.
+ * This is the hook-free path: it works with any agent and any shell, because it
+ * only needs a pipe — `npm test 2>&1 | ats filter`.
+ */
+export function filterStream(rawInput, { maxLines = 45, exitCode = 0, recordTelemetry = true, stateDir } = {}) {
+  const compressed = compressCommandOutput(rawInput, { exitCode, maxLines });
+  if (recordTelemetry) {
+    recordSavings({ cmd: 'filter', rawText: rawInput, outText: compressed.text, stateDir });
+  }
+  return compressed;
 }

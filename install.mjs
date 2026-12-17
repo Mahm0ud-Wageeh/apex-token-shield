@@ -9,10 +9,10 @@ import {
   getInstallStatus,
   detectAvailableAgents,
 } from './src/installer.mjs';
-import { auditEnvironment } from './src/auditor.mjs';
+import { auditEnvironment, doctorEnvironment } from './src/auditor.mjs';
 
 function printHelp() {
-  process.stdout.write(`Apex Token Shield Installer v1.1.0
+  process.stdout.write(`Apex Token Shield Installer v2.0.0
 
 Usage:
   npx -y github:Mahm0ud-Wageeh/apex-token-shield
@@ -29,6 +29,7 @@ Management Flags:
   --status                     Show active agent integrations
   --uninstall [--project <d>]  Cleanly remove global (or project-level) Apex Token Shield
   --dry-run                    Preview targets without writing files
+  --doctor                     Diagnose why no savings are visible (PATH, install, usage)
 `);
 }
 
@@ -117,6 +118,12 @@ async function main() {
     return;
   }
 
+  if (args.includes('--doctor')) {
+    const rep = doctorEnvironment({ homeDir, workspaceDir: process.cwd() });
+    process.stdout.write(rep.formatted + '\n');
+    return;
+  }
+
   if (args.includes('--status')) {
     const status = getInstallStatus({ homeDir });
     process.stdout.write(`=== Apex Token Shield Status ===\n`);
@@ -186,7 +193,10 @@ async function main() {
     `=== Apex Token Shield ${dryRun ? '(DRY RUN) ' : ''}Installed Successfully [scope=${res.scope}] ===\n`
   );
   process.stdout.write(`Engine Home : ${res.stateDir}\n`);
-  process.stdout.write(`CLI Binding : ${res.atsCommand}\n`);
+  process.stdout.write(`CLI Binding : ${res.atsCommand}${res.atsOnPath ? ' (on PATH)' : ' (absolute, ats not on PATH)'}\n`);
+  if (res.pathHint) {
+    process.stdout.write(`PATH Fix    : ${res.pathHint}\n`);
+  }
   if (res.backupRoot) {
     process.stdout.write(`Safe Backup : ${res.backupRoot}\n`);
   }
@@ -203,6 +213,8 @@ async function main() {
       stateDir: res.stateDir,
     });
     process.stdout.write(audit.formatted + '\n');
+    const doctor = doctorEnvironment({ homeDir, workspaceDir: plan.workspaceDir || process.cwd(), stateDir: res.stateDir });
+    process.stdout.write('\n' + doctor.formatted + '\n');
   }
 }
 

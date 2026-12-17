@@ -1,0 +1,182 @@
+{
+  "tokenizer": "o200k_base",
+  "encoder": "tiktoken",
+  "corpus": "this repository (source, docs, config)",
+  "files": 28,
+  "total_exact_tokens": 50264,
+  "total_estimate": 50514,
+  "mean_error_pct": 0.29,
+  "mean_abs_error_pct": 6.22,
+  "max_abs_error_pct": 33.72,
+  "note": "estimateTokens() in src/tokens.mjs is a zero-dependency heuristic; this file records how close it is to a real BPE tokenizer.",
+  "rows": [
+    {
+      "file": "install.mjs",
+      "exact_o200k": 2047,
+      "estimate": 2179,
+      "error_pct": 6.45
+    },
+    {
+      "file": "README.ar.md",
+      "exact_o200k": 2263,
+      "estimate": 3026,
+      "error_pct": 33.72
+    },
+    {
+      "file": "README.md",
+      "exact_o200k": 2815,
+      "estimate": 2706,
+      "error_pct": -3.87
+    },
+    {
+      "file": "package.json",
+      "exact_o200k": 517,
+      "estimate": 453,
+      "error_pct": -12.38
+    },
+    {
+      "file": "docs/specs/2026-12-13-apex-token-shield-design.md",
+      "exact_o200k": 2146,
+      "estimate": 2091,
+      "error_pct": -2.56
+    },
+    {
+      "file": "docs/plans/2026-12-13-apex-token-shield-plan.md",
+      "exact_o200k": 2422,
+      "estimate": 2429,
+      "error_pct": 0.29
+    },
+    {
+      "file": "src/auditor.mjs",
+      "exact_o200k": 3422,
+      "estimate": 3423,
+      "error_pct": 0.03
+    },
+    {
+      "file": "src/tokens.mjs",
+      "exact_o200k": 848,
+      "estimate": 773,
+      "error_pct": -8.84
+    },
+    {
+      "file": "src/log-shield.mjs",
+      "exact_o200k": 2293,
+      "estimate": 2221,
+      "error_pct": -3.14
+    },
+    {
+      "file": "src/ledger.mjs",
+      "exact_o200k": 1526,
+      "estimate": 1527,
+      "error_pct": 0.07
+    },
+    {
+      "file": "src/installer.mjs",
+      "exact_o200k": 6375,
+      "estimate": 6259,
+      "error_pct": -1.82
+    },
+    {
+      "file": "src/cost.mjs",
+      "exact_o200k": 855,
+      "estimate": 889,
+      "error_pct": 3.98
+    },
+    {
+      "file": "src/repo-map.mjs",
+      "exact_o200k": 1365,
+      "estimate": 1316,
+      "error_pct": -3.59
+    },
+    {
+      "file": "src/code-intel.mjs",
+      "exact_o200k": 5718,
+      "estimate": 5467,
+      "error_pct": -4.39
+    },
+    {
+      "file": "bin/ats.mjs",
+      "exact_o200k": 2938,
+      "estimate": 3171,
+      "error_pct": 7.93
+    },
+    {
+      "file": "templates/copilot-instructions.md",
+      "exact_o200k": 226,
+      "estimate": 243,
+      "error_pct": 7.52
+    },
+    {
+      "file": "skills/using-token-shield/SKILL.md",
+      "exact_o200k": 794,
+      "estimate": 804,
+      "error_pct": 1.26
+    },
+    {
+      "file": "skills/using-token-shield/references/cli-playbook.md",
+      "exact_o200k": 767,
+      "estimate": 797,
+      "error_pct": 3.91
+    },
+    {
+      "file": "hooks/ats-hook.mjs",
+      "exact_o200k": 262,
+      "estimate": 291,
+      "error_pct": 11.07
+    },
+    {
+      "file": "kernel/apex-kernel.md",
+      "exact_o200k": 66,
+      "estimate": 58,
+      "error_pct": -12.12
+    },
+    {
+      "file": "tests/repo-auditor.test.mjs",
+      "exact_o200k": 1481,
+      "estimate": 1596,
+      "error_pct": 7.77
+    },
+    {
+      "file": "tests/log-shield.test.mjs",
+      "exact_o200k": 1008,
+      "estimate": 963,
+      "error_pct": -4.46
+    },
+    {
+      "file": "tests/code-intel.test.mjs",
+      "exact_o200k": 1116,
+      "estimate": 1129,
+      "error_pct": 1.16
+    },
+    {
+      "file": "tests/installer.test.mjs",
+      "exact_o200k": 2014,
+      "estimate": 2095,
+      "error_pct": 4.02
+    },
+    {
+      "file": "tests/skill-budget.test.mjs",
+      "exact_o200k": 574,
+      "estimate": 580,
+      "error_pct": 1.05
+    },
+    {
+      "file": "tests/tokens-ledger.test.mjs",
+      "exact_o200k": 1001,
+      "estimate": 1011,
+      "error_pct": 1.0
+    },
+    {
+      "file": "benchmarks/tokenizer-calibration.json",
+      "exact_o200k": 1384,
+      "estimate": 1091,
+      "error_pct": -21.17
+    },
+    {
+      "file": "benchmarks/run-benchmark.mjs",
+      "exact_o200k": 2021,
+      "estimate": 1926,
+      "error_pct": -4.7
+    }
+  ]
+}

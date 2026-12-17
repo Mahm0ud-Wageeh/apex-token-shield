@@ -137,44 +137,66 @@ function writeCliShims(binDir, atsMjsPath) {
   return { cmdShimPath, shShimPath };
 }
 
+/**
+ * Put `ats` on PATH, or say clearly why it is not.
+ *
+ * v1 skipped this silently when no candidate directory already existed or was
+ * already on PATH, then wrote an instruction block telling the agent to run a
+ * command that did not resolve. The agent got "command not found", fell back to
+ * full reads, and the user saw no savings with no way to find out why.
+ */
 function tryInstallInstantPathShim(homeDir, atsMjsPath) {
-  if (path.resolve(homeDir) !== path.resolve(os.homedir())) return [];
-
-  const candidateDirs = [];
-  if (process.platform === 'win32' && process.env.APPDATA) {
-    candidateDirs.push(path.join(process.env.APPDATA, 'npm'));
+  const isHome = path.resolve(homeDir) === path.resolve(os.homedir());
+  const candidates = [];
+  if (process.platform === 'win32') {
+    if (process.env.APPDATA) candidates.push(path.join(process.env.APPDATA, 'npm'));
+    candidates.push(path.join(homeDir, 'AppData', 'Roaming', 'npm'));
   } else {
-    candidateDirs.push(path.join(homeDir, '.local', 'bin'));
+    candidates.push(path.join(homeDir, '.local', 'bin'));
+    candidates.push(path.join(homeDir, 'bin'));
   }
 
   const pathEntries = (process.env.PATH || '')
     .split(path.delimiter)
-    .map((p) => p.trim().toLowerCase());
+    .filter(Boolean)
+    .map((p) => path.resolve(p));
 
-  const createdShims = [];
-  for (const dir of candidateDirs) {
-    if (!fs.existsSync(dir)) continue;
-    if (!pathEntries.includes(path.resolve(dir).toLowerCase())) continue;
+  const onPath = [];
+  const created = [];
+  let pathHint = null;
+
+  for (const dir of candidates) {
+    const alreadyThere = fs.existsSync(dir);
+    if (!alreadyThere && !isHome) continue;
 
     const cmdFile = path.join(dir, 'ats.cmd');
     const shFile = path.join(dir, 'ats');
 
-    if (fs.existsSync(shFile) && !fs.readFileSync(shFile, 'utf8').includes('apex-token-shield')) {
-      continue;
-    }
-    if (fs.existsSync(cmdFile) && !fs.readFileSync(cmdFile, 'utf8').includes('apex-token-shield')) {
-      continue;
-    }
+    // Never overwrite a shim that belongs to something else.
+    const foreign =
+      (fs.existsSync(shFile) && !fs.readFileSync(shFile, 'utf8').includes('apex-token-shield')) ||
+      (fs.existsSync(cmdFile) && !fs.readFileSync(cmdFile, 'utf8').includes('apex-token-shield'));
+    if (foreign) continue;
 
     try {
+      if (!alreadyThere) fs.mkdirSync(dir, { recursive: true });
       writeCliShims(dir, atsMjsPath);
-      createdShims.push(cmdFile, shFile);
-      break;
+      created.push(dir);
+      if (pathEntries.includes(path.resolve(dir))) {
+        onPath.push(dir);
+      } else if (!pathHint) {
+        pathHint =
+          process.platform === 'win32'
+            ? `Add ${dir} to your PATH (System Properties -> Environment Variables), then reopen the terminal.`
+            : `Add this to your shell profile, then reopen the terminal: export PATH="${dir}:$PATH"`;
+      }
+      if (onPath.length > 0) break;
     } catch {
-      // Directory not writable; skip silently
+      // Directory not writable; try the next candidate.
     }
   }
-  return createdShims;
+
+  return { shims: created, onPath, pathHint };
 }
 
 export function renderKernelText(atsCommand = 'ats') {
@@ -310,11 +332,14 @@ export function installApexShield({
     writeCliShims(path.join(resolvedState, 'bin'), installedAtsMjs);
   }
 
-  const instantShims = dryRun ? [] : tryInstallInstantPathShim(resolvedHome, installedAtsMjs);
-  const atsCommand =
-    instantShims.length > 0 || path.resolve(resolvedHome) !== path.resolve(os.homedir())
-      ? 'ats'
-      : `node "${installedAtsMjs.replace(/\\/g, '/')}"`;
+  const shimResult = dryRun
+    ? { shims: [], onPath: [], pathHint: null }
+    : tryInstallInstantPathShim(resolvedHome, installedAtsMjs);
+  const instantShims = shimResult.shims;
+  // Only promise `ats` when `ats` actually resolves. Otherwise the block carries
+  // an absolute node invocation that works from any agent shell.
+  const atsOnPath = shimResult.onPath.length > 0;
+  const atsCommand = atsOnPath ? 'ats' : `node "${installedAtsMjs.replace(/\\/g, '/')}"`;
 
   const kernelBody = renderKernelText(atsCommand);
 
@@ -448,9 +473,11 @@ export function installApexShield({
     fs.mkdirSync(resolvedState, { recursive: true });
     const manifest = {
       installedAt: new Date().toISOString(),
-      version: '1.0.0',
+      version: '2.0.0',
       scope,
       atsCommand,
+      atsOnPath,
+      pathHint: shimResult.pathHint,
       instantShims,
       backupRoot: backups.length > 0 ? backupRoot : null,
       backups,
@@ -467,7 +494,9 @@ export function installApexShield({
     scope,
     stateDir: resolvedState,
     atsCommand,
+    atsOnPath,
     instantShims,
+    pathHint: shimResult.pathHint,
     backupRoot: backups.length > 0 ? backupRoot : null,
     installedTargets,
   };

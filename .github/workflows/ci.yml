@@ -19,6 +19,10 @@ jobs:
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
+        with:
+          # The benchmark measures a real commit diff; a shallow clone would
+          # silently drop that task instead of failing.
+          fetch-depth: 0
 
       - name: Setup Node.js ${{ matrix.node }}
         uses: actions/setup-node@v4
