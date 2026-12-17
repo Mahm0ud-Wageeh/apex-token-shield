@@ -21,17 +21,20 @@ function readLatestVaultSignal(stateDir) {
   try {
     const meta = JSON.parse(fs.readFileSync(vaultMetaPath, 'utf8'));
     if (!meta || !meta.command) return null;
-    const errHits = queryVault({
-      action: 'grep',
-      pattern: 'FAIL|ERROR|AssertionError|TypeError|SyntaxError|Exception|Traceback',
-      count: 5,
-      stateDir,
-    });
-    const hitLines = errHits
-      .split('\n')
-      .slice(1)
-      .filter((l) => l.trim() && !l.startsWith('  (no lines'))
-      .slice(0, 4);
+    let hitLines = [];
+    if (meta.exitCode !== 0) {
+      const errHits = queryVault({
+        action: 'grep',
+        pattern: 'FAIL|ERROR|AssertionError|TypeError|SyntaxError|Exception|Traceback',
+        count: 5,
+        stateDir,
+      });
+      hitLines = errHits
+        .split('\n')
+        .slice(1)
+        .filter((l) => l.trim() && !l.startsWith('  (no lines'))
+        .slice(0, 4);
+    }
     return {
       command: meta.command,
       exitCode: meta.exitCode,

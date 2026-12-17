@@ -24,6 +24,12 @@ function countBracesPerLine(lines) {
   for (let i = 0; i < lines.length; i += 1) {
     const line = lines[i];
     let delta = 0;
+    let prevNonSpace = '';
+    // Only backtick template literals can span multiple lines in JS/TS
+    if (stringQuote && stringQuote !== '`') {
+      stringQuote = null;
+    }
+
     for (let j = 0; j < line.length; j += 1) {
       const ch = line[j];
       const next = line[j + 1];
@@ -53,8 +59,40 @@ function countBracesPerLine(lines) {
         j += 1;
         continue;
       }
+      // Skip JS/TS regex literals (/pattern/flags) so braces/quotes inside regexes never skew depth
+      if (
+        ch === '/' &&
+        next &&
+        next !== '/' &&
+        next !== '*' &&
+        (prevNonSpace === '' || '(=,:[!&|?;{}+-*/%^~<>'.includes(prevNonSpace))
+      ) {
+        let k = j + 1;
+        let inClass = false;
+        let closed = false;
+        while (k < line.length) {
+          const rc = line[k];
+          if (rc === '\\') {
+            k += 2;
+            continue;
+          }
+          if (rc === '[') inClass = true;
+          else if (rc === ']') inClass = false;
+          else if (rc === '/' && !inClass) {
+            closed = true;
+            break;
+          }
+          k += 1;
+        }
+        if (closed) {
+          j = k;
+          prevNonSpace = '/';
+          continue;
+        }
+      }
       if (ch === '"' || ch === "'" || ch === '`') {
         stringQuote = ch;
+        prevNonSpace = ch;
         continue;
       }
       if (ch === '{') {
@@ -62,6 +100,9 @@ function countBracesPerLine(lines) {
         openedOnLine[i] = true;
       } else if (ch === '}') {
         delta -= 1;
+      }
+      if (ch !== ' ' && ch !== '\t') {
+        prevNonSpace = ch;
       }
     }
     deltas[i] = delta;

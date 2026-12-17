@@ -14,8 +14,8 @@
     "url": "https://github.com/Mahm0ud-Wageeh/apex-token-shield/issues"
   },
   "bin": {
-    "ats": "./bin/ats.mjs",
-    "apex-token-shield": "./install.mjs"
+    "ats": "bin/ats.mjs",
+    "apex-token-shield": "install.mjs"
   },
   "files": [
     "assets/",

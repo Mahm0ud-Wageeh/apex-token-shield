@@ -38,7 +38,7 @@ export function compressCommandOutput(rawOutput, { exitCode = 0, maxLines = 55 }
   const orderedEntries = [];
 
   for (const line of cleanedLines) {
-    if (PASS_LINE_REGEX.test(line) && !ERROR_SIGNAL_REGEX.test(line)) {
+    if (PASS_LINE_REGEX.test(line)) {
       collapsedPasses += 1;
       continue;
     }
