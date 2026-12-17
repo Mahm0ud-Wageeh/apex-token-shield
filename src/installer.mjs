@@ -219,11 +219,42 @@ function getDesktopMcpTargets(homeDir) {
   return targets;
 }
 
+const TOML_MCP_START = '# APEX-TOKEN-SHIELD:MCP:START';
+const TOML_MCP_END = '# APEX-TOKEN-SHIELD:MCP:END';
+
+function upsertTomlBlock(existingText, blockBody) {
+  const normalized = String(existingText ?? '').replace(/\r\n/g, '\n');
+  const wrapped = `${TOML_MCP_START}\n${blockBody.trim()}\n${TOML_MCP_END}`;
+  const startIdx = normalized.indexOf(TOML_MCP_START);
+  const endIdx = normalized.indexOf(TOML_MCP_END);
+  if (startIdx !== -1 && endIdx !== -1 && endIdx > startIdx) {
+    const before = normalized.slice(0, startIdx);
+    const after = normalized.slice(endIdx + TOML_MCP_END.length);
+    return (before + wrapped + after).replace(/\n{3,}/g, '\n\n').trim() + '\n';
+  }
+  const trimmed = normalized.trimEnd();
+  return trimmed ? `${trimmed}\n\n${wrapped}\n` : `${wrapped}\n`;
+}
+
+function removeTomlBlock(existingText) {
+  const normalized = String(existingText ?? '').replace(/\r\n/g, '\n');
+  const startIdx = normalized.indexOf(TOML_MCP_START);
+  const endIdx = normalized.indexOf(TOML_MCP_END);
+  if (startIdx === -1 || endIdx === -1 || endIdx < startIdx) return normalized;
+  const before = normalized.slice(0, startIdx).trimEnd();
+  const after = normalized.slice(endIdx + TOML_MCP_END.length).trimStart();
+  if (!before && !after) return '';
+  if (!before) return `${after}\n`;
+  if (!after) return `${before}\n`;
+  return `${before}\n\n${after}\n`;
+}
+
 function installDesktopMcpConfigs({ homeDir, atsMjsPath, backupRoot, backups, installedTargets, dryRun }) {
   const targets = getDesktopMcpTargets(homeDir);
+  const normalizedAts = atsMjsPath.replace(/\\/g, '/');
   const serverEntry = {
     command: 'node',
-    args: [atsMjsPath.replace(/\\/g, '/'), 'mcp'],
+    args: [normalizedAts, 'mcp'],
   };
 
   for (const t of targets) {
@@ -244,6 +275,23 @@ function installDesktopMcpConfigs({ homeDir, atsMjsPath, backupRoot, backups, in
     }
     installedTargets.push({ agent: t.agent, type: 'mcp', path: t.configPath });
   }
+
+  // OpenAI Codex Desktop/CLI (~/.codex/config.toml)
+  const codexDir = path.join(homeDir, '.codex');
+  if (fs.existsSync(codexDir)) {
+    const codexToml = path.join(codexDir, 'config.toml');
+    const tomlBlock = [
+      '[mcp_servers.apex-token-shield]',
+      'command = "node"',
+      `args = ["${normalizedAts}", "mcp"]`,
+    ].join('\n');
+    if (!dryRun) {
+      backupFileIfExists(codexToml, backupRoot, backups);
+      const existing = fs.existsSync(codexToml) ? fs.readFileSync(codexToml, 'utf8') : '';
+      fs.writeFileSync(codexToml, upsertTomlBlock(existing, tomlBlock), 'utf8');
+    }
+    installedTargets.push({ agent: 'codex-mcp', type: 'mcp', path: codexToml });
+  }
 }
 
 function removeDesktopMcpConfigs(homeDir, removed) {
@@ -260,57 +308,107 @@ function removeDesktopMcpConfigs(homeDir, removed) {
       // ignore invalid json
     }
   }
+
+  const codexToml = path.join(homeDir, '.codex', 'config.toml');
+  if (fs.existsSync(codexToml)) {
+    const before = fs.readFileSync(codexToml, 'utf8');
+    const after = removeTomlBlock(before);
+    if (after !== before.replace(/\r\n/g, '\n')) {
+      fs.writeFileSync(codexToml, after, 'utf8');
+      removed.push(`${codexToml} (mcp:apex-token-shield)`);
+    }
+  }
 }
 
 function installClaudeHooks({ homeDir, hookMjsPath, backupRoot, backups, installedTargets, dryRun }) {
-  const claudeDir = path.join(homeDir, '.claude');
-  if (!fs.existsSync(claudeDir)) return;
-  const settingsPath = path.join(claudeDir, 'settings.json');
-  const hookCommand = `node "${hookMjsPath.replace(/\\/g, '/')}" --rewrite`;
+  const normalizedHook = hookMjsPath.replace(/\\/g, '/');
 
-  if (!dryRun) {
-    backupFileIfExists(settingsPath, backupRoot, backups);
-    let cfg = {};
-    if (fs.existsSync(settingsPath)) {
-      try {
-        cfg = JSON.parse(fs.readFileSync(settingsPath, 'utf8'));
-      } catch {
-        return; // Never clobber malformed user JSON
+  // 1. Claude Code (~/.claude/settings.json)
+  const claudeDir = path.join(homeDir, '.claude');
+  if (fs.existsSync(claudeDir)) {
+    const settingsPath = path.join(claudeDir, 'settings.json');
+    const hookCommand = `node "${normalizedHook}" --rewrite`;
+
+    if (!dryRun) {
+      backupFileIfExists(settingsPath, backupRoot, backups);
+      let cfg = {};
+      if (fs.existsSync(settingsPath)) {
+        try {
+          cfg = JSON.parse(fs.readFileSync(settingsPath, 'utf8'));
+        } catch {
+          cfg = null;
+        }
+      }
+      if (cfg) {
+        if (!cfg.hooks || typeof cfg.hooks !== 'object') cfg.hooks = {};
+        if (!Array.isArray(cfg.hooks.PreToolUse)) cfg.hooks.PreToolUse = [];
+        cfg.hooks.PreToolUse = cfg.hooks.PreToolUse.filter(
+          (entry) => !JSON.stringify(entry).includes('ats-hook.mjs')
+        );
+        cfg.hooks.PreToolUse.push({
+          matcher: 'Read|Bash',
+          hooks: [{ type: 'command', command: hookCommand }],
+        });
+        fs.writeFileSync(settingsPath, JSON.stringify(cfg, null, 2) + '\n', 'utf8');
       }
     }
-    if (!cfg.hooks || typeof cfg.hooks !== 'object') cfg.hooks = {};
-    if (!Array.isArray(cfg.hooks.PreToolUse)) cfg.hooks.PreToolUse = [];
-
-    // Remove any previous apex-token-shield hook entry before adding cleanly
-    cfg.hooks.PreToolUse = cfg.hooks.PreToolUse.filter(
-      (entry) => !JSON.stringify(entry).includes('ats-hook.mjs')
-    );
-    cfg.hooks.PreToolUse.push({
-      matcher: 'Read|Bash',
-      hooks: [{ type: 'command', command: hookCommand }],
-    });
-    fs.writeFileSync(settingsPath, JSON.stringify(cfg, null, 2) + '\n', 'utf8');
+    installedTargets.push({ agent: 'claude-code-hook', type: 'hook', path: settingsPath });
   }
-  installedTargets.push({ agent: 'claude-code-hook', type: 'hook', path: settingsPath });
+
+  // 2. OpenAI Codex Desktop/CLI (~/.codex/hooks.json)
+  const codexDir = path.join(homeDir, '.codex');
+  if (fs.existsSync(codexDir)) {
+    const codexHooksPath = path.join(codexDir, 'hooks.json');
+    const codexHookCmd = `node "${normalizedHook}"`;
+
+    if (!dryRun) {
+      backupFileIfExists(codexHooksPath, backupRoot, backups);
+      let cfg = {};
+      if (fs.existsSync(codexHooksPath)) {
+        try {
+          cfg = JSON.parse(fs.readFileSync(codexHooksPath, 'utf8'));
+        } catch {
+          cfg = null;
+        }
+      }
+      if (cfg) {
+        if (!cfg.hooks || typeof cfg.hooks !== 'object') cfg.hooks = {};
+        if (!Array.isArray(cfg.hooks.PreToolUse)) cfg.hooks.PreToolUse = [];
+        cfg.hooks.PreToolUse = cfg.hooks.PreToolUse.filter(
+          (entry) => !JSON.stringify(entry).includes('ats-hook.mjs')
+        );
+        cfg.hooks.PreToolUse.push({
+          hooks: [{ type: 'command', command: codexHookCmd, timeout: 5 }],
+        });
+        fs.writeFileSync(codexHooksPath, JSON.stringify(cfg, null, 2) + '\n', 'utf8');
+      }
+    }
+    installedTargets.push({ agent: 'codex-hook', type: 'hook', path: codexHooksPath });
+  }
 }
 
 function removeClaudeHooks(homeDir, removed) {
-  const settingsPath = path.join(homeDir, '.claude', 'settings.json');
-  if (!fs.existsSync(settingsPath)) return;
-  try {
-    const cfg = JSON.parse(fs.readFileSync(settingsPath, 'utf8'));
-    if (Array.isArray(cfg?.hooks?.PreToolUse)) {
-      const before = cfg.hooks.PreToolUse.length;
-      cfg.hooks.PreToolUse = cfg.hooks.PreToolUse.filter(
-        (entry) => !JSON.stringify(entry).includes('ats-hook.mjs')
-      );
-      if (cfg.hooks.PreToolUse.length !== before) {
-        fs.writeFileSync(settingsPath, JSON.stringify(cfg, null, 2) + '\n', 'utf8');
-        removed.push(`${settingsPath} (hook:ats-hook)`);
+  const hookFiles = [
+    path.join(homeDir, '.claude', 'settings.json'),
+    path.join(homeDir, '.codex', 'hooks.json'),
+  ];
+  for (const filePath of hookFiles) {
+    if (!fs.existsSync(filePath)) continue;
+    try {
+      const cfg = JSON.parse(fs.readFileSync(filePath, 'utf8'));
+      if (Array.isArray(cfg?.hooks?.PreToolUse)) {
+        const before = cfg.hooks.PreToolUse.length;
+        cfg.hooks.PreToolUse = cfg.hooks.PreToolUse.filter(
+          (entry) => !JSON.stringify(entry).includes('ats-hook.mjs')
+        );
+        if (cfg.hooks.PreToolUse.length !== before) {
+          fs.writeFileSync(filePath, JSON.stringify(cfg, null, 2) + '\n', 'utf8');
+          removed.push(`${filePath} (hook:ats-hook)`);
+        }
       }
+    } catch {
+      // ignore invalid json
     }
-  } catch {
-    // ignore invalid json
   }
 }
 

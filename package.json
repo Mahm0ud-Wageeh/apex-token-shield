@@ -1,6 +1,6 @@
 {
   "name": "apex-token-shield",
-  "version": "1.0.1",
+  "version": "1.0.2",
   "description": "Zero-dependency token shield for AI coding agents and desktop apps: built-in MCP server, one-call surgical reads, filtered shell output, multi-model playbook, and honest billed-context math.",
   "type": "module",
   "license": "MIT",

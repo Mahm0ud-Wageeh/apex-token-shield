@@ -195,6 +195,7 @@ test('withMcp and withHooks register desktop MCP servers and Claude PreToolUse h
     fs.mkdirSync(path.join(fakeHome, '.cursor'), { recursive: true });
     fs.mkdirSync(path.join(fakeHome, '.gemini', 'antigravity'), { recursive: true });
     fs.mkdirSync(path.join(fakeHome, '.claude'), { recursive: true });
+    fs.mkdirSync(path.join(fakeHome, '.codex'), { recursive: true });
 
     fs.writeFileSync(
       path.join(fakeHome, '.cursor', 'mcp.json'),
@@ -204,6 +205,16 @@ test('withMcp and withHooks register desktop MCP servers and Claude PreToolUse h
     fs.writeFileSync(
       path.join(fakeHome, '.claude', 'settings.json'),
       JSON.stringify({ theme: 'dark', hooks: { PreToolUse: [{ matcher: 'Write', hooks: [] }] } }, null, 2),
+      'utf8'
+    );
+    fs.writeFileSync(
+      path.join(fakeHome, '.codex', 'config.toml'),
+      '[mcp_servers.playwright]\ncommand = "npx"\n',
+      'utf8'
+    );
+    fs.writeFileSync(
+      path.join(fakeHome, '.codex', 'hooks.json'),
+      JSON.stringify({ hooks: { PreToolUse: [{ hooks: [{ type: 'command', command: 'echo keep' }] }] } }, null, 2),
       'utf8'
     );
 
@@ -222,6 +233,13 @@ test('withMcp and withHooks register desktop MCP servers and Claude PreToolUse h
     const agyMcp = JSON.parse(fs.readFileSync(path.join(fakeHome, '.gemini', 'antigravity', 'mcp_config.json'), 'utf8'));
     assert.ok(agyMcp.mcpServers['apex-token-shield']);
 
+    const codexToml = fs.readFileSync(path.join(fakeHome, '.codex', 'config.toml'), 'utf8');
+    assert.match(codexToml, /\[mcp_servers\.playwright\]/);
+    assert.match(codexToml, /\[mcp_servers\.apex-token-shield\]/);
+
+    const codexHooks = JSON.parse(fs.readFileSync(path.join(fakeHome, '.codex', 'hooks.json'), 'utf8'));
+    assert.equal(codexHooks.hooks.PreToolUse.length, 2);
+
     const claudeSettings = JSON.parse(fs.readFileSync(path.join(fakeHome, '.claude', 'settings.json'), 'utf8'));
     assert.equal(claudeSettings.theme, 'dark');
     assert.equal(claudeSettings.hooks.PreToolUse.length, 2);
@@ -231,6 +249,13 @@ test('withMcp and withHooks register desktop MCP servers and Claude PreToolUse h
     const cursorAfter = JSON.parse(fs.readFileSync(path.join(fakeHome, '.cursor', 'mcp.json'), 'utf8'));
     assert.ok(cursorAfter.mcpServers.existingServer);
     assert.equal(cursorAfter.mcpServers['apex-token-shield'], undefined);
+
+    const codexTomlAfter = fs.readFileSync(path.join(fakeHome, '.codex', 'config.toml'), 'utf8');
+    assert.match(codexTomlAfter, /\[mcp_servers\.playwright\]/);
+    assert.doesNotMatch(codexTomlAfter, /apex-token-shield/);
+
+    const codexHooksAfter = JSON.parse(fs.readFileSync(path.join(fakeHome, '.codex', 'hooks.json'), 'utf8'));
+    assert.equal(codexHooksAfter.hooks.PreToolUse.length, 1);
 
     const claudeAfter = JSON.parse(fs.readFileSync(path.join(fakeHome, '.claude', 'settings.json'), 'utf8'));
     assert.equal(claudeAfter.theme, 'dark');
