@@ -876,6 +876,10 @@ export function getInstallStatus({ homeDir = os.homedir(), stateDir } = {}) {
     { label: 'GitHub Copilot Global', path: path.join(resolvedHome, '.copilot', 'copilot-instructions.md'), marker: true },
     { label: 'OpenCode Global AGENTS.md', path: path.join(resolvedHome, '.config', 'opencode', 'AGENTS.md'), marker: true },
     { label: 'OpenCode Skill', path: path.join(resolvedHome, '.config', 'opencode', 'skills', 'using-token-shield', 'SKILL.md') },
+    { label: 'Antigravity MCP', path: path.join(resolvedHome, '.gemini', 'antigravity', 'mcp_config.json'), contains: 'apex-token-shield' },
+    { label: 'Codex MCP', path: path.join(resolvedHome, '.codex', 'config.toml'), contains: 'apex-token-shield' },
+    { label: 'Claude Code Hook', path: path.join(resolvedHome, '.claude', 'settings.json'), contains: 'ats-hook.mjs' },
+    { label: 'Codex Hook', path: path.join(resolvedHome, '.codex', 'hooks.json'), contains: 'ats-hook.mjs' },
   ];
 
   const activeTargets = [];
@@ -884,6 +888,9 @@ export function getInstallStatus({ homeDir = os.homedir(), stateDir } = {}) {
     if (item.marker) {
       const content = fs.readFileSync(item.path, 'utf8');
       if (content.includes(MARKER_START)) activeTargets.push(item);
+    } else if (item.contains) {
+      const content = fs.readFileSync(item.path, 'utf8');
+      if (content.includes(item.contains)) activeTargets.push(item);
     } else {
       activeTargets.push(item);
     }

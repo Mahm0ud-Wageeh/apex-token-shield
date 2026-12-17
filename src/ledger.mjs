@@ -94,9 +94,6 @@ export function recordSavings({ cmd, rawText = '', outText = '', stateDir }) {
 }
 
 export function saveToVault({ command, rawOutput, exitCode = 0, stateDir }) {
-  const vaultDir = getVaultDir(stateDir);
-  fs.mkdirSync(vaultDir, { recursive: true });
-
   const normalized = String(rawOutput ?? '').replace(/\r\n/g, '\n');
   const lines = normalized.length === 0 ? [] : normalized.split('\n');
   const meta = {
@@ -106,24 +103,32 @@ export function saveToVault({ command, rawOutput, exitCode = 0, stateDir }) {
     totalLines: lines.length,
     totalBytes: Buffer.byteLength(normalized, 'utf8'),
     totalTokens: estimateTokens(normalized),
+    vaulted: true,
   };
 
-  fs.writeFileSync(path.join(vaultDir, 'latest.log'), normalized, 'utf8');
-  fs.writeFileSync(path.join(vaultDir, 'latest.meta.json'), JSON.stringify(meta, null, 2), 'utf8');
+  try {
+    const vaultDir = getVaultDir(stateDir);
+    fs.mkdirSync(vaultDir, { recursive: true });
+    fs.writeFileSync(path.join(vaultDir, 'latest.log'), normalized, 'utf8');
+    fs.writeFileSync(path.join(vaultDir, 'latest.meta.json'), JSON.stringify(meta, null, 2), 'utf8');
 
-  // Maintain compact ring buffer of recent runs
-  const historyDir = path.join(vaultDir, 'history');
-  fs.mkdirSync(historyDir, { recursive: true });
-  const stamp = meta.ts.replace(/[:.]/g, '-');
-  fs.writeFileSync(path.join(historyDir, `${stamp}.log`), normalized, 'utf8');
+    // Maintain compact ring buffer of recent runs
+    const historyDir = path.join(vaultDir, 'history');
+    fs.mkdirSync(historyDir, { recursive: true });
+    const stamp = meta.ts.replace(/[:.]/g, '-');
+    fs.writeFileSync(path.join(historyDir, `${stamp}.log`), normalized, 'utf8');
 
-  const existing = fs
-    .readdirSync(historyDir)
-    .filter((f) => f.endsWith('.log'))
-    .sort();
-  while (existing.length > MAX_VAULT_HISTORY) {
-    const oldest = existing.shift();
-    if (oldest) fs.rmSync(path.join(historyDir, oldest), { force: true });
+    const existing = fs
+      .readdirSync(historyDir)
+      .filter((f) => f.endsWith('.log'))
+      .sort();
+    while (existing.length > MAX_VAULT_HISTORY) {
+      const oldest = existing.shift();
+      if (oldest) fs.rmSync(path.join(historyDir, oldest), { force: true });
+    }
+  } catch {
+    // Vault persistence must never crash agent commands in read-only/workspace sandboxes
+    meta.vaulted = false;
   }
 
   return meta;

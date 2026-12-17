@@ -86,6 +86,20 @@ function countConfiguredMcpServers(homeDir, workspaceDir) {
       // ignore invalid json
     }
   }
+
+  // Also count [mcp_servers.<name>] entries in ~/.codex/config.toml
+  const codexToml = path.join(homeDir, '.codex', 'config.toml');
+  if (fs.existsSync(codexToml)) {
+    try {
+      const raw = fs.readFileSync(codexToml, 'utf8');
+      for (const m of raw.matchAll(/^\[mcp_servers\.([^\]]+)\]/gm)) {
+        names.add(m[1].trim());
+      }
+    } catch {
+      // ignore
+    }
+  }
+
   return names.size;
 }
 

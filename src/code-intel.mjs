@@ -668,6 +668,29 @@ export function outlineTarget(targetPath, { maxFiles = 60, recordTelemetry = tru
   return output;
 }
 
+const MAX_TEXT_FILE_BYTES = 5 * 1024 * 1024;
+
+function checkUnreadableBinaryOrHuge(resolvedPath) {
+  const stat = fs.statSync(resolvedPath);
+  if (stat.size > MAX_TEXT_FILE_BYTES) {
+    return `[ats] Skipped oversized file ${path.basename(resolvedPath)} (${(stat.size / (1024 * 1024)).toFixed(1)} MB > 5 MB limit).`;
+  }
+  const probeSize = Math.min(4096, stat.size);
+  if (probeSize > 0) {
+    const fd = fs.openSync(resolvedPath, 'r');
+    try {
+      const buf = Buffer.alloc(probeSize);
+      fs.readSync(fd, buf, 0, probeSize, 0);
+      if (buf.includes(0)) {
+        return `[ats] Skipped binary file ${path.basename(resolvedPath)} (${stat.size} B).`;
+      }
+    } finally {
+      fs.closeSync(fd);
+    }
+  }
+  return null;
+}
+
 export function sliceFile(filePath, query, { pad = 2, recordTelemetry = true, stateDir } = {}) {
   const resolved = path.resolve(filePath);
   if (!fs.existsSync(resolved)) {
@@ -676,6 +699,8 @@ export function sliceFile(filePath, query, { pad = 2, recordTelemetry = true, st
   if (!query) {
     throw new Error('slice requires a symbol name or start:end line range');
   }
+  const guard = checkUnreadableBinaryOrHuge(resolved);
+  if (guard) return guard;
 
   const content = fs.readFileSync(resolved, 'utf8');
   const { lines, symbols } = parseFileSymbols(content, resolved);
@@ -800,6 +825,8 @@ export function contextBundle(filePath, query, { pad = 2, indexLimit = 6, record
     const output = outlineTarget(resolved, { recordTelemetry, stateDir });
     return `${output}\n# next: ats ctx <file> <symbol> for one exact block (one call, no outline pass)`;
   }
+  const guard = checkUnreadableBinaryOrHuge(resolved);
+  if (guard) return guard;
 
   const content = fs.readFileSync(resolved, 'utf8');
   const { lines, symbols } = parseFileSymbols(content, resolved);

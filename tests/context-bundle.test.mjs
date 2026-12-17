@@ -135,6 +135,11 @@ test('ctx parses JSON, YAML, SQL, CSS, and Vue files structurally', () => {
     const vueOut = contextBundle(vueFile, 'greet', { pad: 0, recordTelemetry: false });
     assert.match(vueOut, /return "hi";/);
     assert.doesNotMatch(vueOut, /color: red/);
+
+    const binFile = path.join(dir, 'image.bin');
+    fs.writeFileSync(binFile, Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x00, 0x00, 0x01]));
+    const binOut = contextBundle(binFile, null, { recordTelemetry: false });
+    assert.match(binOut, /Skipped binary file/);
   } finally {
     fs.rmSync(dir, { recursive: true, force: true });
   }
