@@ -5,6 +5,7 @@ import process from 'node:process';
 import { contextBundle, outlineTarget, sliceFile, searchCode } from '../src/code-intel.mjs';
 import { runFiltered, filterStream, compactGitDiff } from '../src/log-shield.mjs';
 import { generateRepoMap } from '../src/repo-map.mjs';
+import { generateHandoff } from '../src/handoff.mjs';
 import { auditEnvironment, formatGainReport, compressMarkdownRule, doctorEnvironment } from '../src/auditor.mjs';
 import { queryVault, resetLedger, readLedger } from '../src/ledger.mjs';
 import { estimateTokens, formatCompactNumber } from '../src/tokens.mjs';
@@ -16,7 +17,7 @@ const VERSION = '1.0.0';
 const HELP_TEXT = `Apex Token Shield (ats) v${VERSION} — surgical context for AI coding agents & desktop apps
 
 Read
-  ats ctx <file> [symbol|start:end]   ONE call: exact block + rest-of-file index. Replaces a full read.
+  ats ctx <file> [sym1,sym2|s:e]      ONE call: exact block(s) + index (code, JSON, YAML, SQL, CSS, Vue/HTML)
   ats ctx <file>                      ONE call: structural digest (symbols + line ranges)
   ats ctx <dir>                       Structural digest of a directory
   ats outline <file|dir>              Symbol skeleton (kept for compatibility)
@@ -34,6 +35,7 @@ Desktop & MCP
 
 Understand and audit
   ats map [dir] [--stdout]            Compact repo memory in .git/info/apex-map.md
+  ats handoff [dir] [--note "..."]    Compact (~200-tok) session handoff brief for starting a fresh chat
   ats audit [dir] [--json]            Per-turn rule tax, force-loads, MCP count
   ats doctor                          Check PATH, install, kernel budget, skill sync, usage
   ats gain [--reset|--json]           Measured CLI/MCP savings + modelled session savings
@@ -196,6 +198,16 @@ async function main() {
         const positional = stripFlags(rest, [], ['--stdout']);
         const res = generateRepoMap(positional[0] || '.', { writeToFile: !stdoutOnly });
         if (!stdoutOnly) process.stdout.write(`[ats map] Saved compact repo memory -> ${res.mapPath}\n`);
+        process.stdout.write(res.content + '\n');
+        break;
+      }
+
+      case 'handoff': {
+        const writeFile = rest.includes('--write');
+        const note = flagValue(rest, '--note', '');
+        const positional = stripFlags(rest, ['--note'], ['--write', '--stdout']);
+        const res = generateHandoff({ cwd: positional[0] || process.cwd(), note, writeToFile: writeFile });
+        if (res.handoffPath) process.stdout.write(`[ats handoff] Saved (~${res.tokens} tok) -> ${res.handoffPath}\n`);
         process.stdout.write(res.content + '\n');
         break;
       }

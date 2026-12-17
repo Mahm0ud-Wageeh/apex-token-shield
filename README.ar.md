@@ -8,6 +8,8 @@
 
 **اللغات:** [English](./README.md) | **العربية**
 
+![Apex Token Shield Demo](./assets/demo.svg)
+
 ---
 
 ## لماذا Apex Token Shield؟
@@ -23,13 +25,14 @@
 5. **أرقام صادقة بدون مبالغة:** يفصل بين تقليل مخرجات الأداة المقيس وبين التوفير المحسوب على مستوى الجلسة كاملة.
 
 ```bash
-ats ctx src/billing.ts settleInvoice   # نداء واحد: البلوك المطلوب + فهرس لبقية الملف
-ats run "npm test"                     # مخرجات مضغوطة، والسجل الكامل محفوظ في الخزنة
-ats diff                               # فروقات بدون ضجيج ملفات القفل والملفات المولّدة
-npm test 2>&1 | ats filter             # بدون hooks: يعمل في أي شل عبر الأنبوب
-ats mcp                                # خادم MCP لتطبيقات الديسكتوب بدون Terminal
-ats doctor                             # فحص PATH وميزانية النواة ومزامنة المهارة والاستخدام
-ats cost src/big.ts handler            # مقارنة التكلفة الحقيقية لهذا الملف مع الدرع وبدونه
+ats ctx src/billing.ts settleInvoice,refund   # نداء واحد: دالة أو أكثر + فهرس (كود، JSON، YAML، SQL، CSS، Vue)
+ats run "npm test"                            # مخرجات مضغوطة، والسجل الكامل محفوظ في الخزنة
+ats diff                                      # فروقات بدون ضجيج ملفات القفل والملفات المولّدة
+npm test 2>&1 | ats filter                    # بدون hooks: يعمل في أي شل عبر الأنبوب
+ats handoff --note "إنهاء إصلاح المصادقة"     # ملخص <=250 توكن لفتح شات جديد نظيف بدون فقدان السياق
+ats mcp                                       # خادم MCP (8 أدوات أصلية) لتطبيقات الديسكتوب بدون Terminal
+ats doctor                                    # فحص PATH وميزانية النواة ومزامنة المهارة والاستخدام
+ats cost src/big.ts handler                   # مقارنة التكلفة الحقيقية لهذا الملف مع الدرع وبدونه
 ```
 
 ---
@@ -112,14 +115,15 @@ ats doctor
 
 | أمر CLI | أداة MCP | الغرض |
 |---|---|---|
-| `ats ctx <file> [symbol\|start:end]` | `ats_ctx` | نداء واحد: البلوك المطلوب + فهرس بقية الملف |
+| `ats ctx <file> [sym1,sym2\|s:e]` | `ats_ctx` | نداء واحد: بلوك أو أكثر + فهرس (كود، JSON، YAML، SQL، CSS، Vue/HTML) |
 | `ats search <pattern> [dir]` | `ats_search` | بحث موسوم بالدوال مع تخطي ملفات القفل والبناء |
 | `ats diff [git-args...]` | `ats_diff` | فروقات مضغوطة بدون ملفات القفل |
 | `ats map [dir]` | `ats_map` | خريطة معمارية للمستودع في <=60 سطرًا |
 | `ats run "<cmd>"` / `\| ats filter` | `ats_filter` | ضغط السجلات المزعجة وحفظ السجل الكامل في الخزنة |
+| `ats vault <info\|grep\|tail\|head>` | `ats_vault` | البحث في سجل آخر أمر/فلتر دون إعادة تشغيله |
+| `ats handoff [dir] [--note "..."]` | `ats_handoff` | ملخص تسليم جلسة مضغوط (~200 توكن) لفتح شات جديد نظيف |
 | `ats cost <file> [symbol]` | `ats_cost` | حساب التكلفة الفعلية لملف مع الدرع وبدونه |
-| `ats mcp` | — | تشغيل خادم MCP عبر stdio لتطبيقات الديسكتوب |
-| `ats vault <info\|grep\|tail\|head>` | — | البحث في سجل آخر أمر دون إعادة تشغيله |
+| `ats mcp` | — | تشغيل خادم MCP عبر stdio (8 أدوات) لتطبيقات الديسكتوب |
 | `ats audit [dir]` | — | فحص ضريبة القواعد الدائمة و `@file` وخوادم MCP |
 | `ats doctor` | — | فحص PATH والميزانية ومزامنة المهارات والاستخدام |
 | `ats gain [--reset\|--json]` | — | تقرير التوفير المقيس والمحسوب |
@@ -132,6 +136,7 @@ ats doctor
 ```bash
 npm test
 npm run benchmark
+npm run benchmark:api   # اختياري: قياس حقيقي من Anthropic أو Gemini أو OpenAI
 ats doctor
 node install.mjs --status
 node install.mjs --uninstall

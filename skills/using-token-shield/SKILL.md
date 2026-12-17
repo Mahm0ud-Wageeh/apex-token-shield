@@ -15,13 +15,13 @@ Every turn re-bills the whole context: early bloat is paid on every remaining tu
 |---|---|---|
 | **Desktop / Chat App** (Claude, ChatGPT, Gemini) | MCP `ats_ctx`; else request target symbol/error lines only | MCP `ats_filter` / `ats_diff`; skip lockfiles & raw logs |
 | **IDE / Native Agent** (Antigravity, Cursor, Windsurf, Claude Code) | Native line-range read, MCP `ats_ctx`, or `ats ctx` | `ats run "<cmd>"`, `ats diff`, `cmd 2>&1 \| ats filter` |
-| **CLI Agent** | `ats ctx <file> [symbol\|start:end]` | `ats run`, `ats diff`, `ats vault grep`, `ats map` |
+| **CLI Agent** | `ats ctx <file> [sym1,sym2\|s:e]` | `ats run`, `ats diff`, `ats vault`, `ats handoff`, `ats map` |
 
 ## Contract
 
 1. **Bounded 1-call reads:** Use `ats ctx`, MCP `ats_ctx`, or native line-range reads. Full files only <150 lines.
 2. **Parallel batching:** Run independent reads/searches in one turn.
-3. **Prefix cache:** Keep rules/prefix static; compact or start a fresh thread when shifting tasks.
+3. **Prefix cache:** Keep rules/prefix static; use `ats handoff` (or MCP `ats_handoff`) to start a fresh thread cleanly when shifting tasks.
 4. **Surgical edits:** Check callers/edges first, apply minimal diffs, never reprint unchanged files.
 5. **Stop at two:** After 2 identical failures, stop editing and trace root cause (`ats vault grep "<err>"`).
 6. **Delegate >5-file discovery:** Use a fast/cheap subagent; cap summary at 15 lines.

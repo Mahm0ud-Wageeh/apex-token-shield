@@ -227,10 +227,15 @@ export function compactGitDiff(gitArgs = [], { cwd = process.cwd(), stateDir, re
  * This is the hook-free path: it works with any agent and any shell, because it
  * only needs a pipe — `npm test 2>&1 | ats filter`.
  */
-export function filterStream(rawInput, { maxLines = 45, exitCode = 0, recordTelemetry = true, stateDir } = {}) {
+export function filterStream(rawInput, { maxLines = 45, exitCode = 0, recordTelemetry = true, vaultOnTruncate = false, command = 'stdin', stateDir } = {}) {
   const compressed = compressCommandOutput(rawInput, { exitCode, maxLines });
-  if (recordTelemetry) {
-    recordSavings({ cmd: 'filter', rawText: rawInput, outText: compressed.text, stateDir });
+  let text = compressed.text;
+  if (vaultOnTruncate && (compressed.wasTruncated || compressed.rawLineCount > maxLines)) {
+    const meta = saveToVault({ command, rawOutput: rawInput, exitCode, stateDir });
+    text += `\n[Vault: full ${meta.totalLines}-line log saved (~${meta.totalTokens} tok) -> query with ats_vault or \`ats vault grep <pattern>\`]`;
   }
-  return compressed;
+  if (recordTelemetry) {
+    recordSavings({ cmd: 'filter', rawText: rawInput, outText: text, stateDir });
+  }
+  return { ...compressed, text };
 }

@@ -4,7 +4,7 @@ import { spawnSync } from 'node:child_process';
 import path from 'node:path';
 import { handleMcpMessage, MCP_TOOLS } from '../src/mcp-server.mjs';
 
-test('MCP server handles initialize, ping, and tools/list with all 6 surgical tools', () => {
+test('MCP server handles initialize, ping, and tools/list with all 8 surgical tools', () => {
   const init = handleMcpMessage({
     jsonrpc: '2.0',
     id: 1,
@@ -22,8 +22,17 @@ test('MCP server handles initialize, ping, and tools/list with all 6 surgical to
 
   const listed = handleMcpMessage({ jsonrpc: '2.0', id: 3, method: 'tools/list' });
   const names = listed.result.tools.map((t) => t.name);
-  assert.deepEqual(names, ['ats_ctx', 'ats_search', 'ats_diff', 'ats_map', 'ats_filter', 'ats_cost']);
-  assert.equal(MCP_TOOLS.length, 6);
+  assert.deepEqual(names, [
+    'ats_ctx',
+    'ats_search',
+    'ats_diff',
+    'ats_map',
+    'ats_filter',
+    'ats_vault',
+    'ats_handoff',
+    'ats_cost',
+  ]);
+  assert.equal(MCP_TOOLS.length, 8);
 });
 
 test('MCP tools/call executes ats_ctx, ats_filter, and returns structured errors safely', () => {
@@ -47,6 +56,22 @@ test('MCP tools/call executes ats_ctx, ats_filter, and returns structured errors
   });
   assert.match(filterRes.result.content[0].text, /Collapsed 2 passing/);
   assert.match(filterRes.result.content[0].text, /AssertionError: boom/);
+
+  const vaultRes = handleMcpMessage({
+    jsonrpc: '2.0',
+    id: 111,
+    method: 'tools/call',
+    params: { name: 'ats_vault', arguments: { action: 'grep', pattern: 'boom' } },
+  });
+  assert.match(vaultRes.result.content[0].text, /AssertionError: boom/);
+
+  const handoffRes = handleMcpMessage({
+    jsonrpc: '2.0',
+    id: 112,
+    method: 'tools/call',
+    params: { name: 'ats_handoff', arguments: { note: 'MCP handoff test' } },
+  });
+  assert.match(handoffRes.result.content[0].text, /Goal: MCP handoff test/);
 
   const errRes = handleMcpMessage({
     jsonrpc: '2.0',
@@ -83,6 +108,6 @@ test('bin/ats.mjs mcp speaks newline-delimited JSON-RPC over stdio cleanly', () 
   const lines = proc.stdout.trim().split(/\r?\n/).map((l) => JSON.parse(l));
   assert.equal(lines.length, 3);
   assert.equal(lines[0].result.serverInfo.name, 'apex-token-shield');
-  assert.equal(lines[1].result.tools.length, 6);
+  assert.equal(lines[1].result.tools.length, 8);
   assert.match(lines[2].result.content[0].text, /ats_cost :: tokens\.mjs/);
 });

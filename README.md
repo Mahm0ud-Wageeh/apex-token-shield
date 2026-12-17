@@ -8,6 +8,8 @@
 
 **Languages:** **English** | **[العربية](./README.ar.md)**
 
+![Apex Token Shield Demo](./assets/demo.svg)
+
 ---
 
 ## Why Apex Token Shield exists
@@ -23,13 +25,14 @@ Every turn in an AI session re-bills the entire conversation history. A single b
 5. **Honest Cost Math:** Reports measured tool-output reduction and modelled multi-turn billed-session savings separately — never blending them into a fake marketing percentage.
 
 ```bash
-ats ctx src/billing.ts settleInvoice   # 1 call: exact block + index of the rest
-ats run "npm test"                     # collapsed output, full log vaulted safely
-ats diff                               # lockfile and generated hunks suppressed
-npm test 2>&1 | ats filter             # hook-free pipe: works in any shell
-ats mcp                                # stdio MCP server for desktop apps (no terminal needed)
-ats doctor                             # verify PATH, kernel budget, skill sync, usage
-ats cost src/big.ts handler            # honest per-file cost with and without the shield
+ats ctx src/billing.ts settleInvoice,refund   # 1 call: multiple symbols + index (code, JSON, YAML, SQL, CSS, Vue)
+ats run "npm test"                            # collapsed output, full log vaulted safely
+ats diff                                      # lockfile and generated hunks suppressed
+npm test 2>&1 | ats filter                    # hook-free pipe: works in any shell
+ats handoff --note "finish auth fix"          # <=250-token brief to reset a long chat cleanly
+ats mcp                                       # stdio MCP server (8 native tools, zero terminal)
+ats doctor                                    # verify PATH, kernel budget, skill sync, usage
+ats cost src/big.ts handler                   # honest per-file cost with and without the shield
 ```
 
 ---
@@ -116,14 +119,15 @@ Installation is non-destructive: delimited markers, timestamped backups, existin
 
 | CLI Command | MCP Tool | Purpose |
 |---|---|---|
-| `ats ctx <file> [symbol\|start:end]` | `ats_ctx` | One call: exact block + index of the rest (or file/dir digest) |
+| `ats ctx <file> [sym1,sym2\|s:e]` | `ats_ctx` | One call: exact block(s) + index (code, JSON, YAML, SQL, CSS, Vue/HTML) |
 | `ats search <pattern> [dir]` | `ats_search` | Symbol-annotated search skipping build dirs & lockfiles |
 | `ats diff [git-args...]` | `ats_diff` | Compact diff with lockfile/generated hunks suppressed |
 | `ats map [dir]` | `ats_map` | <=60-line repo architecture map (`.git/info/apex-map.md`) |
 | `ats run "<cmd>"` / `\| ats filter` | `ats_filter` | Compress noisy build/test logs, vault raw log safely |
+| `ats vault <info\|grep\|tail\|head>` | `ats_vault` | Query raw log of the last run/filter without re-running |
+| `ats handoff [dir] [--note "..."]` | `ats_handoff` | Ultra-compact (~200-tok) session handoff brief for fresh chats |
 | `ats cost <file> [symbol]` | `ats_cost` | Honest multi-turn billed-token comparison for a file |
-| `ats mcp` | — | Start zero-dependency stdio MCP server for desktop apps |
-| `ats vault <info\|grep\|tail\|head>` | — | Query raw log of the last command without re-running |
+| `ats mcp` | — | Start zero-dependency stdio MCP server (8 tools) for desktop apps |
 | `ats audit [dir]` | — | Audit per-turn rule tax, `@file` force-loads, MCP count |
 | `ats doctor` | — | Check Node, PATH, usage, kernel budget, and skill sync |
 | `ats gain [--reset\|--json]` | — | Measured CLI/MCP savings + modelled session savings |
@@ -134,8 +138,9 @@ Installation is non-destructive: delimited markers, timestamped backups, existin
 ## Verification
 
 ```bash
-npm test            # zero-dependency test suite (CLI, MCP, hooks, installer, cost, auditor)
-npm run benchmark   # measured tool output, modelled session cost, break-even, calibration
+npm test                # zero-dependency test suite (CLI, MCP, handoff, hooks, installer, cost)
+npm run benchmark       # offline measured tool output + modelled session cost + calibration
+npm run benchmark:api   # optional real Anthropic/Gemini/OpenAI API billing proof (see benchmarks/real-api-proof.md)
 ats doctor
 node install.mjs --status
 node install.mjs --uninstall

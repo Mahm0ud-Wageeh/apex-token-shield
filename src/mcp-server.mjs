@@ -5,6 +5,8 @@ import readline from 'node:readline';
 import { contextBundle, searchCode } from './code-intel.mjs';
 import { compactGitDiff, filterStream } from './log-shield.mjs';
 import { generateRepoMap } from './repo-map.mjs';
+import { generateHandoff } from './handoff.mjs';
+import { queryVault } from './ledger.mjs';
 import { estimateTokens, formatCompactNumber } from './tokens.mjs';
 import { compareStrategies, breakEvenReadTokens, DEFAULT_SESSION } from './cost.mjs';
 
@@ -16,12 +18,12 @@ export const MCP_SERVER_INFO = {
 export const MCP_TOOLS = [
   {
     name: 'ats_ctx',
-    description: 'One-call surgical read: returns exact symbol/line-range + rest-of-file index, or a structural digest of a file/dir.',
+    description: 'One-call surgical read: returns exact symbol(s)/line-range(s) (comma-separated) + rest-of-file index, or a structural digest of a file/dir. Supports code, JSON, YAML, SQL, CSS, HTML/Vue/Svelte.',
     inputSchema: {
       type: 'object',
       properties: {
         path: { type: 'string', description: 'File or directory path' },
-        target: { type: 'string', description: 'Optional symbol name or start:end line range' },
+        target: { type: 'string', description: 'Optional symbol(s) or range(s), comma-separated (e.g. "fnA,fnB" or "10:40")' },
         pad: { type: 'number', description: 'Optional context lines around target (default 2)' },
       },
       required: ['path'],
@@ -68,7 +70,7 @@ export const MCP_TOOLS = [
   },
   {
     name: 'ats_filter',
-    description: 'Compress noisy build or test log text while keeping all errors and summaries.',
+    description: 'Compress noisy build or test log text while keeping all errors and summaries; vaults full log when truncated.',
     inputSchema: {
       type: 'object',
       properties: {
@@ -76,6 +78,30 @@ export const MCP_TOOLS = [
         maxLines: { type: 'number', description: 'Max output lines (default 45)' },
       },
       required: ['text'],
+    },
+  },
+  {
+    name: 'ats_vault',
+    description: 'Query the full raw log saved by ats_filter or ats run without re-running (info, grep, tail, head).',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        action: { type: 'string', enum: ['info', 'grep', 'tail', 'head'], description: 'Vault query action (default "info")' },
+        pattern: { type: 'string', description: 'Search regex/text when action="grep"' },
+        count: { type: 'number', description: 'Max lines to return (default 30)' },
+      },
+    },
+  },
+  {
+    name: 'ats_handoff',
+    description: 'Generate an ultra-compact (~200-token) session handoff brief from git state and last vault trace to start a fresh chat cleanly.',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        dir: { type: 'string', description: 'Repository directory (default cwd)' },
+        note: { type: 'string', description: 'Optional current goal or next step' },
+        write: { type: 'boolean', description: 'Save to .git/info/apex-handoff.md (default false)' },
+      },
     },
   },
   {
@@ -159,7 +185,23 @@ export function executeMcpTool(name, args = {}) {
     case 'ats_filter': {
       if (typeof args.text !== 'string') throw new Error('ats_filter requires string "text"');
       const maxLines = typeof args.maxLines === 'number' ? args.maxLines : 45;
-      return filterStream(args.text, { maxLines }).text;
+      return filterStream(args.text, { maxLines, vaultOnTruncate: true, command: 'mcp:ats_filter' }).text;
+    }
+    case 'ats_vault': {
+      const action = args.action || 'info';
+      return queryVault({
+        action,
+        pattern: args.pattern || '',
+        count: typeof args.count === 'number' ? args.count : 30,
+      });
+    }
+    case 'ats_handoff': {
+      const res = generateHandoff({
+        cwd: args.dir || process.cwd(),
+        note: args.note || '',
+        writeToFile: Boolean(args.write),
+      });
+      return res.content;
     }
     case 'ats_cost': {
       if (!args.path) throw new Error('ats_cost requires "path"');

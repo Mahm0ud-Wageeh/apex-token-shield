@@ -69,3 +69,73 @@ test('filter compresses stdin noise and keeps the failure', () => {
   assert.match(res.text, /AssertionError/);
   assert.match(res.text, /Collapsed 2 passing/);
 });
+
+test('ctx supports comma-separated multi-symbol reads in ONE call', () => {
+  const { dir, file } = fixture();
+  try {
+    const out = contextBundle(file, 'alpha,gamma', { pad: 0, recordTelemetry: false });
+    assert.match(out, /return x \+ 1;/);
+    assert.match(out, /return x - 1;/);
+    assert.doesNotMatch(out, /return x \* 2;/);
+    assert.match(out, /rest of service\.mjs.*beta/);
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test('ctx parses JSON, YAML, SQL, CSS, and Vue files structurally', () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'ats-langs-'));
+  try {
+    const jsonFile = path.join(dir, 'config.json');
+    fs.writeFileSync(
+      jsonFile,
+      '{\n  "name": "demo",\n  "mcpServers": {\n    "ats": { "command": "node" }\n  },\n  "scripts": {\n    "test": "node --test"\n  }\n}\n',
+      'utf8'
+    );
+    const jsonOut = contextBundle(jsonFile, 'mcpServers', { pad: 0, recordTelemetry: false });
+    assert.match(jsonOut, /"ats"/);
+    assert.doesNotMatch(jsonOut, /"test": "node --test"/);
+
+    const yamlFile = path.join(dir, 'ci.yml');
+    fs.writeFileSync(
+      yamlFile,
+      'name: CI\non:\n  push:\n    branches: [main]\njobs:\n  test:\n    runs-on: ubuntu-latest\n',
+      'utf8'
+    );
+    const yamlOut = contextBundle(yamlFile, 'jobs', { pad: 0, recordTelemetry: false });
+    assert.match(yamlOut, /ubuntu-latest/);
+    assert.doesNotMatch(yamlOut, /branches: \[main\]/);
+
+    const sqlFile = path.join(dir, 'schema.sql');
+    fs.writeFileSync(
+      sqlFile,
+      'CREATE TABLE users (\n  id INT PRIMARY KEY\n);\n\nCREATE TABLE orders (\n  id INT PRIMARY KEY,\n  user_id INT\n);\n',
+      'utf8'
+    );
+    const sqlOut = contextBundle(sqlFile, 'orders', { pad: 0, recordTelemetry: false });
+    assert.match(sqlOut, /user_id INT/);
+    assert.match(sqlOut, /rest of schema\.sql.*users/);
+
+    const cssFile = path.join(dir, 'app.css');
+    fs.writeFileSync(
+      cssFile,
+      ':root {\n  --brand: #0B6E5C;\n}\n\n.card {\n  padding: 16px;\n}\n',
+      'utf8'
+    );
+    const cssOut = contextBundle(cssFile, '.card', { pad: 0, recordTelemetry: false });
+    assert.match(cssOut, /padding: 16px/);
+    assert.doesNotMatch(cssOut, /--brand/);
+
+    const vueFile = path.join(dir, 'App.vue');
+    fs.writeFileSync(
+      vueFile,
+      '<template>\n  <div>Hello</div>\n</template>\n<script setup>\nfunction greet() {\n  return "hi";\n}\n</script>\n<style scoped>\n.x { color: red; }\n</style>\n',
+      'utf8'
+    );
+    const vueOut = contextBundle(vueFile, 'greet', { pad: 0, recordTelemetry: false });
+    assert.match(vueOut, /return "hi";/);
+    assert.doesNotMatch(vueOut, /color: red/);
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});

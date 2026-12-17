@@ -7,6 +7,8 @@ const CODE_EXTENSIONS = new Set([
   '.ts', '.tsx', '.js', '.jsx', '.mjs', '.cjs',
   '.py', '.go', '.rs', '.java', '.cs', '.c', '.cpp', '.h', '.hpp',
   '.php', '.rb', '.swift', '.kt', '.md',
+  '.json', '.yml', '.yaml', '.sql', '.css', '.scss', '.less',
+  '.html', '.vue', '.svelte',
 ]);
 
 const JS_CONTROL_KEYWORDS = new Set([
@@ -153,9 +155,9 @@ function parseBraceLanguageSymbols(lines, ext) {
       } else if (
         indent > 0 &&
         indent <= 8 &&
-        (match = trimmed.match(/^(?:(?:public|private|protected|static|readonly|override|virtual|async|get|set)\s+)*([A-Za-z_$][\w$]*)\s*(?:<[^>]*>)?\s*\(([^)]*)\)\s*(?::\s*[^{;]+)?\{/))
+        (match = trimmed.match(/^(?:(?:public|private|protected|static|readonly|override|virtual|abstract|final|async|get|set)\s+)*(?:function\s+)?([A-Za-z_$][\w$]*)\s*(?:<[^>]*>)?\s*\(([^)]*)\)\s*(?::\s*[^{;]+)?(?:\{|$)/))
       ) {
-        if (!JS_CONTROL_KEYWORDS.has(match[1])) {
+        if (!JS_CONTROL_KEYWORDS.has(match[1]) && (trimmed.includes('{') || /\bfunction\b/.test(trimmed) || (lines[i + 1] && lines[i + 1].trim().startsWith('{')))) {
           const isAsync = /\basync\b/.test(trimmed.split('(')[0]);
           kind = isAsync ? 'async method' : 'method';
           name = match[1];
@@ -324,11 +326,236 @@ function compactParams(paramStr) {
   return cleaned.length > 48 ? `${cleaned.slice(0, 45)}...` : cleaned;
 }
 
+function parseJsonSymbols(lines) {
+  const symbols = [];
+  let depth = 0;
+  let inString = false;
+  const topKeys = [];
+
+  for (let i = 0; i < lines.length; i += 1) {
+    const line = lines[i];
+    const startDepth = depth;
+    const trimmed = line.trim();
+
+    if (startDepth === 1 && !inString) {
+      const m = trimmed.match(/^"([^"]+)"\s*:/);
+      if (m) {
+        topKeys.push({ name: m[1], startIdx: i });
+      }
+    }
+
+    for (let j = 0; j < line.length; j += 1) {
+      const ch = line[j];
+      if (inString) {
+        if (ch === '\\') {
+          j += 1;
+          continue;
+        }
+        if (ch === '"') inString = false;
+        continue;
+      }
+      if (ch === '"') {
+        inString = true;
+      } else if (ch === '{' || ch === '[') {
+        depth += 1;
+      } else if (ch === '}' || ch === ']') {
+        depth -= 1;
+      }
+    }
+
+    if (topKeys.length > 0 && depth <= 1 && !inString) {
+      const cur = topKeys[topKeys.length - 1];
+      if (cur.endIdx === undefined) {
+        if (depth === 1 && (trimmed.endsWith(',') || trimmed.endsWith('}') || trimmed.endsWith(']') || !trimmed.endsWith('{') && !trimmed.endsWith('['))) {
+          cur.endIdx = i;
+        } else if (depth === 0) {
+          cur.endIdx = Math.max(cur.startIdx, i - 1);
+        }
+      }
+    }
+  }
+
+  for (let k = 0; k < topKeys.length; k += 1) {
+    const cur = topKeys[k];
+    const fallbackEnd = k + 1 < topKeys.length ? topKeys[k + 1].startIdx - 1 : Math.max(cur.startIdx, lines.length - 2);
+    const endIdx = cur.endIdx !== undefined ? cur.endIdx : fallbackEnd;
+    symbols.push({
+      name: cur.name,
+      kind: 'key',
+      signature: `"${cur.name}"`,
+      startLine: cur.startIdx + 1,
+      endLine: Math.max(cur.startIdx + 1, endIdx + 1),
+      indent: 0,
+    });
+  }
+  return symbols;
+}
+
+function parseYamlSymbols(lines) {
+  const defs = [];
+  for (let i = 0; i < lines.length; i += 1) {
+    const raw = lines[i];
+    const trimmed = raw.trim();
+    if (!trimmed || trimmed.startsWith('#') || trimmed === '---' || trimmed === '...') continue;
+    const indent = raw.length - raw.trimStart().length;
+    if (indent === 0) {
+      const m = trimmed.match(/^([A-Za-z0-9_.-]+|"[^"]+"|'[^']+')\s*:/);
+      if (m) {
+        const cleanName = m[1].replace(/^["']|["']$/g, '');
+        defs.push({ name: cleanName, startIdx: i });
+      }
+    }
+  }
+
+  return defs.map((d, idx) => {
+    let endIdx = idx + 1 < defs.length ? defs[idx + 1].startIdx - 1 : lines.length - 1;
+    while (endIdx > d.startIdx && !lines[endIdx].trim()) endIdx -= 1;
+    return {
+      name: d.name,
+      kind: 'key',
+      signature: `${d.name}:`,
+      startLine: d.startIdx + 1,
+      endLine: endIdx + 1,
+      indent: 0,
+    };
+  });
+}
+
+function parseSqlSymbols(lines) {
+  const symbols = [];
+  const startRe = /^(?:CREATE(?:\s+OR\s+REPLACE)?(?:\s+TEMP(?:ORARY)?)?\s+(TABLE|VIEW|MATERIALIZED\s+VIEW|FUNCTION|PROCEDURE|TRIGGER|INDEX|UNIQUE\s+INDEX|TYPE|SCHEMA)|ALTER\s+(TABLE))\s+(?:IF\s+NOT\s+EXISTS\s+)?(?:[`"\[]?[\w.]+[`"\]]?\.)?[`"\[]?([A-Za-z_][\w$]*)[`"\]]?/i;
+
+  for (let i = 0; i < lines.length; i += 1) {
+    const trimmed = lines[i].trim();
+    if (!trimmed || trimmed.startsWith('--') || trimmed.startsWith('/*')) continue;
+    const m = trimmed.match(startRe);
+    if (!m) continue;
+    const kind = (m[1] || m[2]).toLowerCase().replace(/\s+/g, ' ');
+    const name = m[3];
+    let endIdx = i;
+    for (let j = i; j < lines.length; j += 1) {
+      endIdx = j;
+      const lineNoComment = lines[j].replace(/--.*$/, '');
+      if (lineNoComment.includes(';')) break;
+    }
+    symbols.push({
+      name,
+      kind,
+      signature: `${kind} ${name}`,
+      startLine: i + 1,
+      endLine: endIdx + 1,
+      indent: 0,
+    });
+    i = endIdx;
+  }
+  return symbols;
+}
+
+function parseCssSymbols(lines) {
+  const { deltas, openedOnLine } = countBracesPerLine(lines);
+  const symbols = [];
+  let depth = 0;
+  let inBlockComment = false;
+
+  for (let i = 0; i < lines.length; i += 1) {
+    const raw = lines[i];
+    const trimmed = raw.trim();
+    const startDepth = depth;
+    depth += deltas[i];
+
+    if (!trimmed) continue;
+    if (inBlockComment) {
+      if (trimmed.includes('*/')) inBlockComment = false;
+      continue;
+    }
+    if (trimmed.startsWith('/*')) {
+      if (!trimmed.includes('*/')) inBlockComment = true;
+      continue;
+    }
+    if (trimmed.startsWith('//')) continue;
+
+    if (startDepth === 0 && (openedOnLine[i] || (lines[i + 1] && lines[i + 1].trim().startsWith('{')))) {
+      const header = trimmed.replace(/\{.*$/, '').trim();
+      if (!header) continue;
+      const isAt = header.startsWith('@');
+      const kind = isAt ? header.split(/\s+/)[0] : 'rule';
+      const name = isAt ? header.slice(0, 48) : header.split(',')[0].trim().slice(0, 48);
+      const endLine = findBraceEndLine(i, deltas, openedOnLine);
+      symbols.push({
+        name,
+        kind,
+        signature: header.length > 60 ? `${header.slice(0, 57)}...` : header,
+        startLine: i + 1,
+        endLine,
+        indent: 0,
+      });
+    }
+  }
+  return symbols;
+}
+
+function parseMarkupSymbols(lines, ext) {
+  const symbols = [];
+  const blockTagRe = /^<(template|script|style|main|header|footer|section|nav|article)\b([^>]*)>/i;
+
+  for (let i = 0; i < lines.length; i += 1) {
+    const trimmed = lines[i].trim();
+    const m = trimmed.match(blockTagRe);
+    if (!m) continue;
+    const tag = m[1].toLowerCase();
+    const attrs = m[2] || '';
+    const idMatch = attrs.match(/\bid\s*=\s*["']([^"']+)["']/i);
+    const name = idMatch ? `${tag}#${idMatch[1]}` : tag;
+
+    let endIdx = i;
+    const closeRe = new RegExp(`</${tag}\\s*>`, 'i');
+    if (!closeRe.test(trimmed)) {
+      for (let j = i + 1; j < lines.length; j += 1) {
+        endIdx = j;
+        if (closeRe.test(lines[j])) break;
+      }
+    }
+
+    symbols.push({
+      name,
+      kind: tag,
+      signature: `<${name}>`,
+      startLine: i + 1,
+      endLine: endIdx + 1,
+      indent: 0,
+    });
+
+    // Also index functions/classes inside <script> blocks of Vue/Svelte/HTML
+    if (tag === 'script' && endIdx > i + 1) {
+      const innerLines = lines.slice(i + 1, endIdx);
+      const innerSymbols = parseBraceLanguageSymbols(innerLines, '.ts');
+      for (const s of innerSymbols) {
+        symbols.push({
+          ...s,
+          startLine: s.startLine + i + 1,
+          endLine: s.endLine + i + 1,
+          indent: 2,
+        });
+      }
+    }
+
+    if (ext === '.vue' || ext === '.svelte') {
+      i = endIdx;
+    }
+  }
+  return symbols;
+}
+
 export function parseFileSymbols(content, filePath) {
   const ext = path.extname(filePath).toLowerCase();
   const lines = content.replace(/\r\n/g, '\n').split('\n');
   if (ext === '.py') return { lines, symbols: parsePythonSymbols(lines) };
   if (ext === '.md') return { lines, symbols: parseMarkdownSymbols(lines) };
+  if (ext === '.json') return { lines, symbols: parseJsonSymbols(lines) };
+  if (ext === '.yml' || ext === '.yaml') return { lines, symbols: parseYamlSymbols(lines) };
+  if (ext === '.sql') return { lines, symbols: parseSqlSymbols(lines) };
+  if (ext === '.css' || ext === '.scss' || ext === '.less') return { lines, symbols: parseCssSymbols(lines) };
+  if (ext === '.html' || ext === '.vue' || ext === '.svelte') return { lines, symbols: parseMarkupSymbols(lines, ext) };
   return { lines, symbols: parseBraceLanguageSymbols(lines, ext) };
 }
 
@@ -552,38 +779,62 @@ export function contextBundle(filePath, query, { pad = 2, indexLimit = 6, record
     return output;
   }
 
-  let startLine = 1;
-  let endLine = lines.length;
-  let headerLabel = String(query);
-  let target = null;
+  const rawQueries = String(query)
+    .split(',')
+    .map((s) => s.trim())
+    .filter(Boolean);
 
-  const rangeMatch = String(query).match(/^(\d+)(?:[:-](\d+))?$/);
-  if (rangeMatch) {
-    const s = Number(rangeMatch[1]);
-    const e = rangeMatch[2] ? Number(rangeMatch[2]) : s + 40;
-    startLine = Math.max(1, s - safePad);
-    endLine = Math.min(lines.length, Math.max(s, e) + safePad);
-    headerLabel = `lines ${startLine}-${endLine}`;
-  } else {
-    const q = String(query);
-    target =
-      symbols.find((s) => s.name === q) ||
-      symbols.find((s) => s.name.toLowerCase() === q.toLowerCase()) ||
-      symbols.find((s) => s.name.toLowerCase().includes(q.toLowerCase()));
-    if (!target) {
-      const available = symbols.slice(0, 12).map((s) => `${s.name}(L${s.startLine})`).join(', ');
-      return `# ${base} :: symbol "${q}" not found. Available: ${available || 'none'}`;
+  const matchedTargets = [];
+  const blocks = [];
+  const missing = [];
+  const seenKey = new Set();
+
+  for (const q of rawQueries) {
+    let startLine = 1;
+    let endLine = lines.length;
+    let headerLabel = q;
+    let target = null;
+
+    const rangeMatch = q.match(/^(\d+)(?:[:-](\d+))?$/);
+    if (rangeMatch) {
+      const s = Number(rangeMatch[1]);
+      const e = rangeMatch[2] ? Number(rangeMatch[2]) : s + 40;
+      startLine = Math.max(1, s - safePad);
+      endLine = Math.min(lines.length, Math.max(s, e) + safePad);
+      headerLabel = `lines ${startLine}-${endLine}`;
+    } else {
+      target =
+        symbols.find((s) => s.name === q) ||
+        symbols.find((s) => s.name.toLowerCase() === q.toLowerCase()) ||
+        symbols.find((s) => s.name.toLowerCase().includes(q.toLowerCase()));
+      if (!target) {
+        missing.push(q);
+        continue;
+      }
+      startLine = Math.max(1, target.startLine - safePad);
+      endLine = Math.min(lines.length, target.endLine + safePad);
+      headerLabel = `${target.signature} [L${target.startLine}-L${target.endLine}]`;
+      matchedTargets.push(target);
     }
-    startLine = Math.max(1, target.startLine - safePad);
-    endLine = Math.min(lines.length, target.endLine + safePad);
-    headerLabel = `${target.signature} [L${target.startLine}-L${target.endLine}]`;
+
+    const dedupKey = `${startLine}:${endLine}`;
+    if (seenKey.has(dedupKey)) continue;
+    seenKey.add(dedupKey);
+
+    const body = [];
+    for (let ln = startLine; ln <= endLine; ln += 1) body.push(`L${ln}: ${lines[ln - 1]}`);
+    blocks.push(`# ${base} :: ${headerLabel}\n${body.join('\n')}`);
   }
 
-  const body = [];
-  for (let ln = startLine; ln <= endLine; ln += 1) body.push(`L${ln}: ${lines[ln - 1]}`);
+  if (blocks.length === 0) {
+    const available = symbols.slice(0, 12).map((s) => `${s.name}(L${s.startLine})`).join(', ');
+    return `# ${base} :: symbol "${missing.join(', ')}" not found. Available: ${available || 'none'}`;
+  }
 
   // A cheap index of the rest of the file, so one call also answers "where else".
-  const others = symbols.filter((s) => !target || s.startLine !== target.startLine || s.name !== target.name);
+  const others = symbols.filter(
+    (s) => !matchedTargets.some((t) => s.startLine === t.startLine && s.name === t.name)
+  );
   let indexLine = '';
   if (others.length > 0) {
     const shown = others.slice(0, indexLimit).map((s) => `${s.name} L${s.startLine}-L${s.endLine}`);
@@ -591,7 +842,12 @@ export function contextBundle(filePath, query, { pad = 2, indexLimit = 6, record
     indexLine = `\n# rest of ${base} (${lines.length}L): ${shown.join(' | ')}${rest > 0 ? ` | +${rest} more` : ''}`;
   }
 
-  const output = `# ${base} :: ${headerLabel}\n${body.join('\n')}${indexLine}`;
+  const missingNote =
+    missing.length > 0
+      ? `\n# not found in ${base}: ${missing.join(', ')}`
+      : '';
+
+  const output = `${blocks.join('\n\n')}${missingNote}${indexLine}`;
   if (recordTelemetry) recordSavings({ cmd: 'ctx', rawText: content, outText: output, stateDir });
   return output;
 }

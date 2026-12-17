@@ -23,12 +23,14 @@ Or add this snippet manually to your desktop app's MCP config (`claude_desktop_c
 }
 ```
 
-Once connected, your desktop app gets 6 native surgical tools with zero shell spawning:
-- `ats_ctx` — 1-call file/symbol/range read + rest-of-file index
+Once connected, your desktop app gets 8 native surgical tools with zero shell spawning:
+- `ats_ctx` — 1-call file/symbol(s)/range(s) read + index (code, JSON, YAML, SQL, CSS, HTML/Vue/Svelte)
 - `ats_search` — symbol-annotated search skipping lockfiles & build dirs
 - `ats_diff` — compact git diff suppressing lockfile noise
 - `ats_map` — compact <=60-line repo map
-- `ats_filter` — compress pasted build/test logs
+- `ats_filter` — compress pasted build/test logs (auto-vaults full raw log when truncated)
+- `ats_vault` — query the saved raw log (`info`, `grep`, `tail`, `head`) without re-running
+- `ats_handoff` — generate a <=250-token handoff brief to reset a bloated chat cleanly
 - `ats_cost` — honest multi-turn billed-token cost check
 
 ## Option B — Pure Chat / Desktop Apps (ChatGPT, Claude Web/Projects, Gemini App/Gems)
