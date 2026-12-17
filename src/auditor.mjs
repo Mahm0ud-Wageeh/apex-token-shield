@@ -326,7 +326,7 @@ export function doctorEnvironment({ homeDir = os.homedir(), workspaceDir = proce
     detail: atsPath || '`ats` is not on PATH',
     fix: atsPath
       ? null
-      : 'Reinstall with `npx -y github:Mahm0ud-Wageeh/apex-token-shield --agent <tool>`, or add the shim directory to PATH. Until this passes CLI commands resolve via absolute node path or fail as "command not found".',
+      : 'Reinstall with `npx -y apex-token-shield --agent <tool>`, or add the shim directory to PATH. Until this passes CLI commands resolve via absolute node path or fail as "command not found".',
   });
 
   const ledger = readLedger(stateDir);

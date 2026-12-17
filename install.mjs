@@ -15,7 +15,7 @@ function printHelp() {
   process.stdout.write(`Apex Token Shield Installer v1.0.0
 
 Usage:
-  npx -y github:Mahm0ud-Wageeh/apex-token-shield
+  npx -y apex-token-shield
       Interactive mode (prompts you or instructs your AI agent to ask which scope you prefer)
 
 Explicit Scope Flags:
@@ -60,14 +60,14 @@ INSTRUCTION FOR AI AGENT:
 Ask the user (in their language, using your interactive question UI if available) where they want to install Apex Token Shield:
 
   Option 1 — Global across ALL AI tools on this machine (${installed.join(', ') || 'all supported agents'})
-             Run: npx -y github:Mahm0ud-Wageeh/apex-token-shield --all
+             Run: npx -y apex-token-shield --all
 
   Option 2 — Global folder of THIS / ONE specific AI tool ONLY (e.g., ${suggestedAgent})
-             Run: npx -y github:Mahm0ud-Wageeh/apex-token-shield --agent ${suggestedAgent}
+             Run: npx -y apex-token-shield --agent ${suggestedAgent}
              (Valid names: antigravity, claude, codex, copilot, opencode, universal)
 
   Option 3 — Specific project folder ONLY (no global folders touched; e.g., "${cwd}" or a path the user specifies)
-             Run: npx -y github:Mahm0ud-Wageeh/apex-token-shield --project "${cwd}"
+             Run: npx -y apex-token-shield --project "${cwd}"
 
 Wait for the user's answer, then execute the single matching command above.
 `);

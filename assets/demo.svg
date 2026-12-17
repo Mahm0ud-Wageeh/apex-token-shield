@@ -84,7 +84,7 @@
 
   <!-- Bottom Command Bar -->
   <rect x="20" y="366" width="880" height="38" rx="8" fill="#111C31" stroke="#1E293B"/>
-  <text x="36" y="390" class="mono" fill="#34D399">$ npx -y github:Mahm0ud-Wageeh/apex-token-shield --all --with-mcp --with-hooks</text>
-  <rect x="652" y="376" width="8" height="16" fill="#10B981" class="blink"/>
+  <text x="36" y="390" class="mono" fill="#34D399">$ npx -y apex-token-shield --all --with-mcp --with-hooks</text>
+  <rect x="464" y="376" width="8" height="16" fill="#10B981" class="blink"/>
   <text x="884" y="390" text-anchor="end" class="sub">70 tok/turn kernel · 8 MCP tools</text>
 </svg>

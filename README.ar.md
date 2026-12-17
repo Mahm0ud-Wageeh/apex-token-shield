@@ -2,6 +2,7 @@
 
 > تحكّم ذكي في التوكنات والسياق لتطبيقات الديسكتوب، وكلاء الـ IDE، وأدوات سطر الأوامر — بدون أي مكتبات خارجية: خادم MCP مدمج، قراءة دقيقة بنداء واحد، ضغط مخرجات الأوامر، استراتيجية متعددة النماذج، ونموذج تكلفة صادق.
 
+[![npm version](https://img.shields.io/npm/v/apex-token-shield.svg)](https://www.npmjs.com/package/apex-token-shield)
 [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](./LICENSE)
 [![Dependencies: 0](https://img.shields.io/badge/dependencies-0-brightgreen.svg)](./package.json)
 [![Node.js: >=18](https://img.shields.io/badge/node-%3E%3D18.0.0-success.svg)](./package.json)
@@ -83,8 +84,10 @@ ats cost src/big.ts handler                   # مقارنة التكلفة ال
 ## التثبيت
 
 ```bash
-npx -y github:Mahm0ud-Wageeh/apex-token-shield
+npx -y apex-token-shield
 ```
+
+*(أو مباشرة من GitHub: `npx -y github:Mahm0ud-Wageeh/apex-token-shield`)*
 
 المُثبّت لا يثبّت أبدًا دون سؤالك، ويعرض عليك 3 نطاقات واضحة:
 1. **كل الأدوات على الجهاز** — `--all`
@@ -95,10 +98,10 @@ npx -y github:Mahm0ud-Wageeh/apex-token-shield
 
 ```bash
 # تثبيت عام + تسجيل خادم MCP في تطبيقات الديسكتوب المكتشفة (Claude Desktop, Cursor, Windsurf, Antigravity)
-npx -y github:Mahm0ud-Wageeh/apex-token-shield --all --with-mcp
+npx -y apex-token-shield --all --with-mcp
 
 # بالإضافة إلى تفعيل PreToolUse Hook في Claude Code لاعتراض الأوامر المزعجة وملفات القفل
-npx -y github:Mahm0ud-Wageeh/apex-token-shield --all --with-mcp --with-hooks
+npx -y apex-token-shield --all --with-mcp --with-hooks
 ```
 
 ثم افحص التثبيت:

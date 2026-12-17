@@ -7,7 +7,7 @@ Apex Token Shield works everywhere — even when you never open a terminal. Pick
 Register the built-in zero-dependency MCP server (`ats mcp`) automatically:
 
 ```bash
-npx -y github:Mahm0ud-Wageeh/apex-token-shield --all --with-mcp
+npx -y apex-token-shield --all --with-mcp
 ```
 
 Or add this snippet manually to your desktop app's MCP config (`claude_desktop_config.json`, `~/.cursor/mcp.json`, `~/.codeium/windsurf/mcp_config.json`, or `~/.gemini/antigravity/mcp_config.json`):

@@ -2,6 +2,7 @@
 
 > Zero-dependency context and token control for AI desktop apps, IDE agents, and CLIs — built-in MCP server, one-call surgical reads, filtered shell output, multi-model routing, and honest billed-context math.
 
+[![npm version](https://img.shields.io/npm/v/apex-token-shield.svg)](https://www.npmjs.com/package/apex-token-shield)
 [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](./LICENSE)
 [![Dependencies: 0](https://img.shields.io/badge/dependencies-0-brightgreen.svg)](./package.json)
 [![Node.js: >=18](https://img.shields.io/badge/node-%3E%3D18.0.0-success.svg)](./package.json)
@@ -86,8 +87,10 @@ Token estimator bias: **+0.3% mean** (6.2% mean absolute error, calibrated again
 ## Install
 
 ```bash
-npx -y github:Mahm0ud-Wageeh/apex-token-shield
+npx -y apex-token-shield
 ```
+
+*(Or from GitHub main: `npx -y github:Mahm0ud-Wageeh/apex-token-shield`)*
 
 The installer **never** installs blind. It detects your installed tools and asks for your preferred scope:
 
@@ -99,10 +102,10 @@ Add optional desktop/hook integrations in the same command:
 
 ```bash
 # Global install + register MCP server in detected desktop apps (Claude Desktop, Cursor, Windsurf, Antigravity)
-npx -y github:Mahm0ud-Wageeh/apex-token-shield --all --with-mcp
+npx -y apex-token-shield --all --with-mcp
 
 # Also register Claude Code PreToolUse hook (auto-rewrites noisy `git diff` / `npm test` + nudges lockfiles)
-npx -y github:Mahm0ud-Wageeh/apex-token-shield --all --with-mcp --with-hooks
+npx -y apex-token-shield --all --with-mcp --with-hooks
 ```
 
 Then verify your setup:
