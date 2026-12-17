@@ -162,7 +162,7 @@ function tryInstallInstantPathShim(homeDir, atsMjsPath) {
     .map((p) => path.resolve(p));
 
   const onPath = [];
-  const created = [];
+  const createdFiles = [];
   let pathHint = null;
 
   for (const dir of candidates) {
@@ -180,8 +180,8 @@ function tryInstallInstantPathShim(homeDir, atsMjsPath) {
 
     try {
       if (!alreadyThere) fs.mkdirSync(dir, { recursive: true });
-      writeCliShims(dir, atsMjsPath);
-      created.push(dir);
+      const { cmdShimPath, shShimPath } = writeCliShims(dir, atsMjsPath);
+      createdFiles.push(cmdShimPath, shShimPath);
       if (pathEntries.includes(path.resolve(dir))) {
         onPath.push(dir);
       } else if (!pathHint) {
@@ -196,7 +196,121 @@ function tryInstallInstantPathShim(homeDir, atsMjsPath) {
     }
   }
 
-  return { shims: created, onPath, pathHint };
+  return { shims: createdFiles, onPath, pathHint };
+}
+
+function getDesktopMcpTargets(homeDir) {
+  const targets = [
+    { agent: 'cursor-mcp', configPath: path.join(homeDir, '.cursor', 'mcp.json'), detectDir: path.join(homeDir, '.cursor') },
+    { agent: 'windsurf-mcp', configPath: path.join(homeDir, '.codeium', 'windsurf', 'mcp_config.json'), detectDir: path.join(homeDir, '.codeium', 'windsurf') },
+    { agent: 'antigravity-mcp', configPath: path.join(homeDir, '.gemini', 'antigravity', 'mcp_config.json'), detectDir: path.join(homeDir, '.gemini', 'antigravity') },
+  ];
+  if (process.platform === 'win32' && process.env.APPDATA && path.resolve(homeDir) === path.resolve(os.homedir())) {
+    const claudeDir = path.join(process.env.APPDATA, 'Claude');
+    targets.unshift({ agent: 'claude-desktop-mcp', configPath: path.join(claudeDir, 'claude_desktop_config.json'), detectDir: claudeDir });
+  } else if (process.platform === 'darwin') {
+    const claudeDir = path.join(homeDir, 'Library', 'Application Support', 'Claude');
+    targets.unshift({ agent: 'claude-desktop-mcp', configPath: path.join(claudeDir, 'claude_desktop_config.json'), detectDir: claudeDir });
+  } else {
+    const claudeDir = path.join(homeDir, '.config', 'Claude');
+    targets.unshift({ agent: 'claude-desktop-mcp', configPath: path.join(claudeDir, 'claude_desktop_config.json'), detectDir: claudeDir });
+  }
+  return targets;
+}
+
+function installDesktopMcpConfigs({ homeDir, atsMjsPath, backupRoot, backups, installedTargets, dryRun }) {
+  const targets = getDesktopMcpTargets(homeDir);
+  const serverEntry = {
+    command: 'node',
+    args: [atsMjsPath.replace(/\\/g, '/'), 'mcp'],
+  };
+
+  for (const t of targets) {
+    if (!fs.existsSync(t.detectDir)) continue;
+    if (!dryRun) {
+      backupFileIfExists(t.configPath, backupRoot, backups);
+      let cfg = {};
+      if (fs.existsSync(t.configPath)) {
+        try {
+          cfg = JSON.parse(fs.readFileSync(t.configPath, 'utf8'));
+        } catch {
+          continue; // Never clobber malformed user JSON
+        }
+      }
+      if (!cfg.mcpServers || typeof cfg.mcpServers !== 'object') cfg.mcpServers = {};
+      cfg.mcpServers['apex-token-shield'] = serverEntry;
+      fs.writeFileSync(t.configPath, JSON.stringify(cfg, null, 2) + '\n', 'utf8');
+    }
+    installedTargets.push({ agent: t.agent, type: 'mcp', path: t.configPath });
+  }
+}
+
+function removeDesktopMcpConfigs(homeDir, removed) {
+  for (const t of getDesktopMcpTargets(homeDir)) {
+    if (!fs.existsSync(t.configPath)) continue;
+    try {
+      const cfg = JSON.parse(fs.readFileSync(t.configPath, 'utf8'));
+      if (cfg?.mcpServers && Object.prototype.hasOwnProperty.call(cfg.mcpServers, 'apex-token-shield')) {
+        delete cfg.mcpServers['apex-token-shield'];
+        fs.writeFileSync(t.configPath, JSON.stringify(cfg, null, 2) + '\n', 'utf8');
+        removed.push(`${t.configPath} (mcp:apex-token-shield)`);
+      }
+    } catch {
+      // ignore invalid json
+    }
+  }
+}
+
+function installClaudeHooks({ homeDir, hookMjsPath, backupRoot, backups, installedTargets, dryRun }) {
+  const claudeDir = path.join(homeDir, '.claude');
+  if (!fs.existsSync(claudeDir)) return;
+  const settingsPath = path.join(claudeDir, 'settings.json');
+  const hookCommand = `node "${hookMjsPath.replace(/\\/g, '/')}" --rewrite`;
+
+  if (!dryRun) {
+    backupFileIfExists(settingsPath, backupRoot, backups);
+    let cfg = {};
+    if (fs.existsSync(settingsPath)) {
+      try {
+        cfg = JSON.parse(fs.readFileSync(settingsPath, 'utf8'));
+      } catch {
+        return; // Never clobber malformed user JSON
+      }
+    }
+    if (!cfg.hooks || typeof cfg.hooks !== 'object') cfg.hooks = {};
+    if (!Array.isArray(cfg.hooks.PreToolUse)) cfg.hooks.PreToolUse = [];
+
+    // Remove any previous apex-token-shield hook entry before adding cleanly
+    cfg.hooks.PreToolUse = cfg.hooks.PreToolUse.filter(
+      (entry) => !JSON.stringify(entry).includes('ats-hook.mjs')
+    );
+    cfg.hooks.PreToolUse.push({
+      matcher: 'Read|Bash',
+      hooks: [{ type: 'command', command: hookCommand }],
+    });
+    fs.writeFileSync(settingsPath, JSON.stringify(cfg, null, 2) + '\n', 'utf8');
+  }
+  installedTargets.push({ agent: 'claude-code-hook', type: 'hook', path: settingsPath });
+}
+
+function removeClaudeHooks(homeDir, removed) {
+  const settingsPath = path.join(homeDir, '.claude', 'settings.json');
+  if (!fs.existsSync(settingsPath)) return;
+  try {
+    const cfg = JSON.parse(fs.readFileSync(settingsPath, 'utf8'));
+    if (Array.isArray(cfg?.hooks?.PreToolUse)) {
+      const before = cfg.hooks.PreToolUse.length;
+      cfg.hooks.PreToolUse = cfg.hooks.PreToolUse.filter(
+        (entry) => !JSON.stringify(entry).includes('ats-hook.mjs')
+      );
+      if (cfg.hooks.PreToolUse.length !== before) {
+        fs.writeFileSync(settingsPath, JSON.stringify(cfg, null, 2) + '\n', 'utf8');
+        removed.push(`${settingsPath} (hook:ats-hook)`);
+      }
+    }
+  } catch {
+    // ignore invalid json
+  }
 }
 
 export function renderKernelText(atsCommand = 'ats') {
@@ -279,6 +393,8 @@ export function installApexShield({
   scope = 'all', // 'all' | 'agents' | 'project'
   agents = [],
   workspaceDir = null,
+  withMcp = false,
+  withHooks = false,
   dryRun = false,
 } = {}) {
   const resolvedHome = path.resolve(homeDir);
@@ -455,7 +571,31 @@ export function installApexShield({
     );
   }
 
-  // 6. Optional additional workspace rules alongside global install
+  // 6. Optional Desktop MCP registration (--with-mcp)
+  if (withMcp) {
+    installDesktopMcpConfigs({
+      homeDir: resolvedHome,
+      atsMjsPath: installedAtsMjs,
+      backupRoot,
+      backups,
+      installedTargets,
+      dryRun,
+    });
+  }
+
+  // 7. Optional Claude Code PreToolUse hook registration (--with-hooks)
+  if (withHooks) {
+    installClaudeHooks({
+      homeDir: resolvedHome,
+      hookMjsPath: path.join(resolvedState, 'hooks', 'ats-hook.mjs'),
+      backupRoot,
+      backups,
+      installedTargets,
+      dryRun,
+    });
+  }
+
+  // 8. Optional additional workspace rules alongside global install
   if (workspaceDir) {
     deployProjectScope({
       projectDir: workspaceDir,
@@ -473,12 +613,14 @@ export function installApexShield({
     fs.mkdirSync(resolvedState, { recursive: true });
     const manifest = {
       installedAt: new Date().toISOString(),
-      version: '2.0.0',
+      version: '1.0.0',
       scope,
       atsCommand,
       atsOnPath,
       pathHint: shimResult.pathHint,
       instantShims,
+      withMcp,
+      withHooks,
       backupRoot: backups.length > 0 ? backupRoot : null,
       backups,
       installedTargets,
@@ -571,11 +713,28 @@ export function uninstallApexShield({ homeDir = os.homedir(), stateDir, projectD
   ];
 
   const manifestPath = path.join(resolvedState, 'install-manifest.json');
+  const shimFilesToUnlink = [];
   if (fs.existsSync(manifestPath)) {
     try {
       const manifest = JSON.parse(fs.readFileSync(manifestPath, 'utf8'));
-      for (const shim of manifest.instantShims || []) {
-        ownedPaths.push(shim);
+      for (const entry of manifest.instantShims || []) {
+        if (!fs.existsSync(entry)) continue;
+        const stat = fs.statSync(entry);
+        // Safety guard: NEVER recursively delete a directory (e.g. AppData\Roaming\npm or ~/.local/bin).
+        // If an older manifest recorded a directory, only target our own shim files inside it.
+        const candidates = stat.isDirectory()
+          ? [path.join(entry, 'ats.cmd'), path.join(entry, 'ats')]
+          : [entry];
+        for (const candidate of candidates) {
+          if (!fs.existsSync(candidate)) continue;
+          const base = path.basename(candidate).toLowerCase();
+          if (base !== 'ats' && base !== 'ats.cmd') continue;
+          if (!fs.statSync(candidate).isFile()) continue;
+          const text = fs.readFileSync(candidate, 'utf8');
+          if (text.includes('apex-token-shield')) {
+            shimFilesToUnlink.push(candidate);
+          }
+        }
       }
     } catch {
       // ignore
@@ -588,6 +747,16 @@ export function uninstallApexShield({ homeDir = os.homedir(), stateDir, projectD
       removed.push(p);
     }
   }
+
+  for (const shimFile of shimFilesToUnlink) {
+    if (fs.existsSync(shimFile)) {
+      fs.rmSync(shimFile, { force: true });
+      removed.push(shimFile);
+    }
+  }
+
+  removeDesktopMcpConfigs(resolvedHome, removed);
+  removeClaudeHooks(resolvedHome, removed);
 
   return { removed };
 }

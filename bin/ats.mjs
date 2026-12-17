@@ -9,10 +9,11 @@ import { auditEnvironment, formatGainReport, compressMarkdownRule, doctorEnviron
 import { queryVault, resetLedger, readLedger } from '../src/ledger.mjs';
 import { estimateTokens, formatCompactNumber } from '../src/tokens.mjs';
 import { compareStrategies, breakEvenReadTokens, DEFAULT_SESSION, kernelTax } from '../src/cost.mjs';
+import { startMcpServer } from '../src/mcp-server.mjs';
 
-const VERSION = '2.0.0';
+const VERSION = '1.0.0';
 
-const HELP_TEXT = `Apex Token Shield (ats) v${VERSION} — surgical context for any AI coding agent
+const HELP_TEXT = `Apex Token Shield (ats) v${VERSION} — surgical context for AI coding agents & desktop apps
 
 Read
   ats ctx <file> [symbol|start:end]   ONE call: exact block + rest-of-file index. Replaces a full read.
@@ -28,11 +29,14 @@ Run and diff
   ats vault <info|grep|tail|head> [x] Query the raw log of the last command (no re-run)
   ats diff [git-diff-args...]         Diff with lockfile/generated hunks suppressed
 
+Desktop & MCP
+  ats mcp                             Start zero-dependency stdio MCP server (Claude Desktop, Cursor, Windsurf, Antigravity)
+
 Understand and audit
   ats map [dir] [--stdout]            Compact repo memory in .git/info/apex-map.md
   ats audit [dir] [--json]            Per-turn rule tax, force-loads, MCP count
-  ats doctor                          Why am I seeing no savings? Checks install, PATH, usage
-  ats gain [--reset|--json]           Measured CLI savings + modelled session savings
+  ats doctor                          Check PATH, install, kernel budget, skill sync, usage
+  ats gain [--reset|--json]           Measured CLI/MCP savings + modelled session savings
   ats cost <file> [symbol]            What a read costs with and without the shield
   ats compress-rule <file> [--write]  Losslessly compress a bloated Markdown rule
 
@@ -101,7 +105,7 @@ function costReport(filePath, symbol, { contextTokens, turnsRemaining }) {
     '',
     `Full read (what the agent does by default) : ${fullTokens} tok, 1 call`,
     `ats ctx (one call, exact block)            : ${blockTokens} tok, 1 call`,
-    `outline + slice (v1's two-call pattern)    : ${digestTokens} + ${blockTokens} tok, 2 calls`,
+    `outline + slice (two-call pattern)         : ${digestTokens} + ${blockTokens} tok, 2 calls`,
     '',
     `Billed with ats ctx        : ${oneCall.shieldedBilled} vs ${oneCall.baselineBilled}  ->  ${oneCall.saved >= 0 ? 'saves' : 'COSTS'} ${formatCompactNumber(Math.abs(oneCall.saved))} tok (${oneCall.savedPct}%)`,
     `Billed with outline+slice  : ${twoCall.shieldedBilled} vs ${twoCall.baselineBilled}  ->  ${twoCall.saved >= 0 ? 'saves' : 'COSTS'} ${formatCompactNumber(Math.abs(twoCall.saved))} tok (${twoCall.savedPct}%)`,
@@ -262,6 +266,11 @@ async function main() {
             res.backupPath ? ` | backup: ${res.backupPath}` : ' [dry-run, pass --write to apply]'
           }\n`
         );
+        break;
+      }
+
+      case 'mcp': {
+        startMcpServer();
         break;
       }
 

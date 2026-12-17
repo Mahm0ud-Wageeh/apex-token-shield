@@ -192,7 +192,7 @@ export function parseAndCompactDiff(rawDiff, { maxHunkLinesPerFile = 60 } = {}) 
     if (hunkLines.length > maxHunkLinesPerFile) {
       const preview = hunkLines.slice(0, maxHunkLinesPerFile).join('\n');
       renderedBlocks.push(
-        `## ${filePath} (+${added}/-${removed})\n${preview}\n  ... [${hunkLines.length - maxHunkLinesPerFile} more diff lines — use ats slice "${filePath}" <symbol> for full context]`
+        `## ${filePath} (+${added}/-${removed})\n${preview}\n  ... [${hunkLines.length - maxHunkLinesPerFile} more diff lines — use ats ctx "${filePath}" <symbol> for full context]`
       );
     } else {
       renderedBlocks.push(`## ${filePath} (+${added}/-${removed})\n${hunkLines.join('\n')}`);

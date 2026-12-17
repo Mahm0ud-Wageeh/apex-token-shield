@@ -5,7 +5,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { generateRepoMap } from '../src/repo-map.mjs';
-import { auditEnvironment, compressMarkdownRule, formatGainReport } from '../src/auditor.mjs';
+import { auditEnvironment, compressMarkdownRule, formatGainReport, doctorEnvironment } from '../src/auditor.mjs';
 
 test('generateRepoMap writes <=60-line architectural map into .git/info/apex-map.md without polluting git working tree', () => {
   const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'ats-map-'));
@@ -130,5 +130,36 @@ test('bin/ats.mjs CLI executes outline, gain, and help cleanly with exit code 0'
     assert.match(formatted, /Apex Token Shield/);
   } finally {
     fs.rmSync(tmpState, { recursive: true, force: true });
+  }
+});
+
+test('doctorEnvironment measures ONLY the delimited shield block for kernel-budget and detects stale SKILL.md copies', () => {
+  const fakeHome = fs.mkdtempSync(path.join(os.tmpdir(), 'ats-doc-home-'));
+  const fakeState = path.join(fakeHome, '.apex-token-shield');
+  try {
+    fs.mkdirSync(path.join(fakeHome, '.claude', 'skills', 'using-token-shield'), { recursive: true });
+    fs.mkdirSync(path.join(fakeState, 'skills', 'using-token-shield'), { recursive: true });
+
+    const bigUserRules = '# My Personal Rules\n' + 'Keep code modular and well tested.\n'.repeat(60);
+    const shieldBlock = [
+      '<!-- APEX-TOKEN-SHIELD:START -->',
+      '## Apex Token Shield',
+      'Read bounded in 1 call (`ats ctx`). Filter logs (`ats run`/`diff`). Tags: `[eco]`, `[max]`.',
+      '<!-- APEX-TOKEN-SHIELD:END -->',
+    ].join('\n');
+    fs.writeFileSync(path.join(fakeHome, '.claude', 'CLAUDE.md'), `${bigUserRules}\n\n${shieldBlock}\n`, 'utf8');
+
+    fs.writeFileSync(path.join(fakeState, 'skills', 'using-token-shield', 'SKILL.md'), 'canonical skill\n', 'utf8');
+    fs.writeFileSync(path.join(fakeHome, '.claude', 'skills', 'using-token-shield', 'SKILL.md'), 'old stale skill\n', 'utf8');
+
+    const rep = doctorEnvironment({ homeDir: fakeHome, workspaceDir: fakeHome, stateDir: fakeState });
+    const budget = rep.checks.find((c) => c.id === 'kernel-budget');
+    const sync = rep.checks.find((c) => c.id === 'skill-sync');
+
+    assert.equal(budget.ok, true, `Shield block alone is tiny, should pass budget: ${budget.detail}`);
+    assert.ok(rep.kernelTokens <= 70);
+    assert.equal(sync.ok, false, 'Stale SKILL.md copy should be flagged by skill-sync');
+  } finally {
+    fs.rmSync(fakeHome, { recursive: true, force: true });
   }
 });

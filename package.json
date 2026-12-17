@@ -1,7 +1,7 @@
 {
   "name": "apex-token-shield",
-  "version": "2.0.0",
-  "description": "Zero-dependency token shield for AI coding agents: one-call surgical reads, filtered shell output, and an honest cost model instead of a marketing percentage.",
+  "version": "1.0.0",
+  "description": "Zero-dependency token shield for AI coding agents and desktop apps: built-in MCP server, one-call surgical reads, filtered shell output, multi-model playbook, and honest billed-context math.",
   "type": "module",
   "license": "MIT",
   "author": "Mahmoud Wageeh (https://github.com/Mahm0ud-Wageeh)",
@@ -36,6 +36,7 @@
     "test": "node --test tests/*.test.mjs",
     "benchmark": "node ./benchmarks/run-benchmark.mjs",
     "doctor": "node ./bin/ats.mjs doctor",
+    "mcp": "node ./bin/ats.mjs mcp",
     "install-global": "node ./install.mjs --all",
     "uninstall-global": "node ./install.mjs --uninstall",
     "status": "node ./install.mjs --status",
@@ -54,6 +55,8 @@
     "cursor",
     "windsurf",
     "agent-skills",
+    "mcp-server",
+    "claude-desktop",
     "context-compression",
     "ast-outline"
   ],

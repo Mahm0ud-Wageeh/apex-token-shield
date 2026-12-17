@@ -1,6 +1,6 @@
 # Apex Token Shield (`ats`)
 
-> Zero-dependency context control for AI coding agents. One call instead of two, smaller payloads, and a cost model that tells you the truth.
+> Zero-dependency context and token control for AI desktop apps, IDE agents, and CLIs — built-in MCP server, one-call surgical reads, filtered shell output, multi-model routing, and honest billed-context math.
 
 [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](./LICENSE)
 [![Dependencies: 0](https://img.shields.io/badge/dependencies-0-brightgreen.svg)](./package.json)
@@ -10,55 +10,49 @@
 
 ---
 
-## What it actually does
+## Why Apex Token Shield exists
 
-`ats` is a local CLI plus a 58-token instruction block. The agent reads code with one call, runs commands through a filter, and diffs without lockfile noise. Everything runs offline, with no dependencies, against any agent that can run a shell command: Codex, Claude Code, Antigravity, Copilot, Cursor, Windsurf, Cline, OpenCode.
+Every turn in an AI session re-bills the entire conversation history. A single bloated file read, lockfile diff, noisy test log, or unnecessary extra round-trip gets billed again on every remaining turn.
+
+**Apex Token Shield** cuts real billed token burn across **any** AI workflow — with or without a terminal:
+
+1. **Desktop & Chat Apps (Zero Terminal):** Built-in zero-dependency **MCP server (`ats mcp`)** for Claude Desktop, Cursor, Windsurf, and Antigravity — plus an ultra-compact **Desktop Custom Instructions Pack** (`templates/desktop-custom-instructions.md`) for ChatGPT, Claude Web/Projects, and Gemini App/Gems.
+2. **IDE & Native-Tool Agents:** Sub-70-token universal kernel + progressive `SKILL.md` that uses 1-call bounded reads (native line ranges, MCP `ats_ctx`, or CLI `ats ctx`), parallel call batching, and prefix-cache hygiene.
+3. **CLI & Terminal Agents:** Local offline CLI (`ats ctx`, `ats run`, `ats filter`, `ats diff`, `ats search`, `ats map`, `ats vault`) + optional **PreToolUse hook (`--with-hooks`)** for Claude Code.
+4. **Multi-Model Playbook:** Concrete billing & routing guidance tailored to **Claude** (5× output cost, 90% prompt-cache prefix, Haiku triage), **Gemini** (Flash/Flash-Lite bulk scans, 200k tier discipline), and **OpenAI / Codex** (reasoning-token guard, stop-at-2-failures).
+5. **Honest Cost Math:** Reports measured tool-output reduction and modelled multi-turn billed-session savings separately — never blending them into a fake marketing percentage.
 
 ```bash
-ats ctx src/billing.ts settleInvoice   # one call: the exact block + an index of the rest of the file
-ats run "npm test"                     # collapsed output, full log kept in the vault
+ats ctx src/billing.ts settleInvoice   # 1 call: exact block + index of the rest
+ats run "npm test"                     # collapsed output, full log vaulted safely
 ats diff                               # lockfile and generated hunks suppressed
-npm test 2>&1 | ats filter             # hook-free: works anywhere a pipe works
-ats doctor                             # why am I seeing no savings?
-ats cost src/big.ts handler            # this file, with and without the shield
+npm test 2>&1 | ats filter             # hook-free pipe: works in any shell
+ats mcp                                # stdio MCP server for desktop apps (no terminal needed)
+ats doctor                             # verify PATH, kernel budget, skill sync, usage
+ats cost src/big.ts handler            # honest per-file cost with and without the shield
 ```
 
 ---
 
-## Why v1 showed no savings
+## Works everywhere (Desktop Apps, IDE Agents, CLI)
 
-v1 shipped a 132-token always-on block and a headline of "98.8% saved". Users ran it and saw their limit drain exactly as before. Five causes, all still visible in the v1 tag:
-
-1. **It measured the wrong thing.** `ats gain` counted tokens the CLI filtered against the CLI's own raw input. It never measured the session. When the agent did not call the CLI, it printed zero, which is indistinguishable from "the tool does nothing".
-2. **The baseline was a straw man.** The old benchmark compared filtered output against dumping whole files and whole lockfile diffs. A real agent greps. Those 94-99% numbers were real arithmetic on a baseline that never happens.
-3. **Two calls where one would do.** The instructions said `outline` then `slice`. In a chat-completion loop every round trip re-bills the entire context, so on ordinary files the second call cost more than it saved.
-4. **The block taxed every turn.** 132 tokens per turn is ~7,900 tokens over a 60-turn session, paid whether or not any read was large.
-5. **Nothing enforced it.** The hook shipped but was never wired into any agent config. Compliance was prose only, so a medium-tier model with an easy `shell` tool drifted back to `cat`.
-
-And a small one: the estimator ran ~8% high, and the pass-line regex anchored a word boundary after `✔`, a non-word character, so the most common pass lines never matched and never collapsed. Fixing it took the failing-test scenario from 97.1% to 98.1%.
-
-## What v2 changed
-
-| | v1 | v2 |
+| Environment | Integration | Terminal Required? |
 |---|---|---|
-| Read path | `outline` then `slice` (2 calls) | `ctx` (1 call: block + index) |
-| Always-on block | 132 tok/turn | **58 tok/turn** |
-| Savings report | CLI output only, unlabelled | measured CLI numbers + modelled session numbers, labelled |
-| Benchmark | one blended percentage | tool output and billed session reported separately |
-| Failure diagnosis | none | `ats doctor`, `ats cost` |
-| Estimator bias | +8.1% | **+0.3%** (6.2% mean absolute, calibrated against `o200k_base`) |
-| Hook-free path | none | `| ats filter` |
-| PATH install | silently skipped | creates the shim dir, prints the fix, `doctor` verifies |
+| **Claude Desktop** | Built-in MCP (`--with-mcp`) + Desktop Custom Instructions | No |
+| **ChatGPT Desktop/Web & Gemini App/Gems** | Ultra-compact Custom Instructions (`templates/desktop-custom-instructions.md`) | No |
+| **Antigravity / Gemini** | Global Rule + `using-token-shield` Skill + optional MCP (`--with-mcp`) | Optional |
+| **Cursor / Windsurf / Cline** | Workspace Rules + optional MCP (`--with-mcp`) | Optional |
+| **Claude Code** | `CLAUDE.md` block + Skill + optional `PreToolUse` hook (`--with-hooks`) | Yes |
+| **OpenAI Codex CLI / OpenCode / Copilot** | Global `AGENTS.md` / `copilot-instructions.md` + Skill | Yes |
+| **Universal Agent Standard** | `~/.agents/skills/using-token-shield/` | Optional |
 
 ---
 
-## The numbers, and what kind they are
+## Honest benchmarks (measured vs. modelled)
 
-`npm run benchmark` prints several parts. Measured and modelled are never added together.
+`npm run benchmark` prints measured tool output and modelled billed-session cost separately and never mixes them.
 
-### Five real tasks on this repository — measured
-
-The commands an agent would actually run, on this repo's own files.
+### Five real tasks on this repository — measured tool output
 
 | Task | Baseline (no shield) | With `ats` | Cut |
 |---|---:|---:|---:|
@@ -67,40 +61,22 @@ The commands an agent would actually run, on this repo's own files.
 | Find one helper across `src/` | 22,400 tok | 443 tok | 98.0% |
 | Review a real commit diff | ~37,000 tok | ~17,000 tok | 54% |
 | Run one test file and read the result | 235 tok | 155 tok | 34.0% |
-| **Total** | **~72,000 tok** | **~19,000 tok** | **74%** |
+| **Total tool output** | **~72,000 tok** | **~19,000 tok** | **74%** |
 
-The same five tasks, billed the way an agent loop bills them (14,000-token context, six turns left): **1.1M → 692K, about 35% less**. That is the number that maps to your limit, and it is the one worth quoting.
+The same five tasks billed the way an agent loop bills them (14,000-token context, six turns left): **~1.1M → ~692K (~35% less billed context)**. That is the real number that maps to your usage limit.
 
-The commit-diff row depends on this repository's own history, so it moves by a few hundred tokens between checkouts. `npm run benchmark` prints the exact figures for yours.
+### Billed session — modelled (`src/cost.mjs`)
 
-### Synthetic scenarios — measured tool output
+Context 14,000 tokens, six turns billed after the read. Every extra round-trip re-bills the entire context, which is why **one call (`ats ctx`) always beats two calls (`outline` + `slice`)**:
 
-| Scenario | Baseline (same step, no shield) | With `ats` | Cut |
+| Scenario | Baseline billed | Two-call (`outline`+`slice`) | One-call (`ats ctx`) |
 |---|---:|---:|---:|
-| Targeted edit read, 375-line module | 4,100 tok | 181 tok | 95.6% |
-| Failing test output, 306 lines | 4,400 tok | 85 tok | 98.1% |
-| Diff with `package-lock.json` | 21,700 tok | 112 tok | 99.5% |
-| Cold start, 13 modules | 53,400 tok | 509 tok | 99.0% |
-| **Total** | **83,600 tok** | **887 tok** | **98.9%** |
+| Targeted edit read (375-line module) | 140.7K | 131.7K (6.5%) | **113.3K (19.5%)** |
+| Failing test output (306 lines) | 142.9K | — | **112.6K (21.2%)** |
+| Diff with `package-lock.json` | 264.0K | — | **112.8K (57.3%)** |
+| Cold start, 13 modules | 973.9K | — | **115.6K (88.1%)** |
 
-### Billed session — modelled
-
-Context 14,000 tokens, six turns billed after the read. Each turn re-bills the whole context, so a token added to history is billed once per remaining turn.
-
-| Scenario | Baseline billed | v1 (`outline`+`slice`) | v2 (`ctx`) |
-|---|---:|---:|---:|
-| Targeted edit read | 140.7K | 131.7K (6.5%) | 113.3K (19.5%) |
-| Failing test output | 142.9K | 112.6K (21.2%) | 112.6K (21.2%) |
-| Diff with lockfile | 264.0K | 112.8K (57.3%) | 112.8K (57.3%) |
-| Cold start, 13 modules | 973.9K | 115.6K (88.1%) | 115.6K (88.1%) |
-
-No model is invoked and no network call is made. The parameters live in `src/cost.mjs` and change the answer, which is why they are printed next to every number.
-
-### Where the shield loses
-
-`ats cost` answers this per file. At a 14k context with six turns left, the old two-call pattern only pays once a full read passes ~2,800 tokens (roughly 244 lines). Below that, one read is cheaper — the table above shows the cost on a 375-line file: 6.5% saved with two calls against 19.5% with one.
-
-That is why v2 has one read command, and why no outline-then-slice recipe appears anywhere in its instructions.
+Token estimator bias: **+0.3% mean** (6.2% mean absolute error, calibrated against `o200k_base` in `benchmarks/tokenizer-calibration.json`).
 
 ---
 
@@ -110,68 +86,60 @@ That is why v2 has one read command, and why no outline-then-slice recipe appear
 npx -y github:Mahm0ud-Wageeh/apex-token-shield
 ```
 
-It never installs blind. It detects your tools and asks for a scope:
+The installer **never** installs blind. It detects your installed tools and asks for your preferred scope:
 
 1. **All AI tools on this machine** — `--all`
-2. **One tool's global folder** — `--agent <codex|claude|antigravity|copilot|opencode|universal>`
-3. **One project folder only, zero global changes** — `--project "./app"`
+2. **One specific tool's global folder** — `--agent <antigravity|claude|codex|copilot|opencode|universal>`
+3. **One project folder only (zero global changes)** — `--project "./app"`
 
-Then check it landed:
+Add optional desktop/hook integrations in the same command:
+
+```bash
+# Global install + register MCP server in detected desktop apps (Claude Desktop, Cursor, Windsurf, Antigravity)
+npx -y github:Mahm0ud-Wageeh/apex-token-shield --all --with-mcp
+
+# Also register Claude Code PreToolUse hook (auto-rewrites noisy `git diff` / `npm test` + nudges lockfiles)
+npx -y github:Mahm0ud-Wageeh/apex-token-shield --all --with-mcp --with-hooks
+```
+
+Then verify your setup:
 
 ```bash
 ats doctor
 ```
 
-`doctor` is the first command to run when savings do not appear. It separates the three failures that look identical: the CLI never ran, the block is not installed, or `ats` does not resolve on PATH.
+Installation is non-destructive: delimited markers, timestamped backups, existing `@RTK.md` or custom MCP/hook entries preserved. `--uninstall` cleanly removes only Apex Token Shield files and entries (never touching sibling files or directories).
 
 ---
 
-## Command reference
+## Command & MCP tool reference
 
-| Command | Purpose |
-|---|---|
-| `ats ctx <file> [symbol\|start:end]` | One call: exact block plus an index of the rest of the file |
-| `ats ctx <file>` | One call: symbol map with line ranges |
-| `ats run "<cmd>"` | Run with ANSI stripping, pass collapsing, warning dedup, raw log vaulted |
-| `ats filter` | Same compressor over stdin, for any command and any agent |
-| `ats vault <info\|grep\|tail\|head>` | Query the raw log of the last run without re-running it |
-| `ats diff` | Semantic diff, lockfile and generated hunks suppressed |
-| `ats search <pattern> [dir]` | Symbol-annotated search, skips build dirs |
-| `ats map` | 60-line repo memory in `.git/info/apex-map.md`, no `git status` noise |
-| `ats audit` | Per-turn rule tax, `@file` force-loads, MCP server count |
-| `ats doctor` | Install, PATH and usage diagnosis |
-| `ats gain` | Measured CLI savings, then modelled session savings |
-| `ats cost <file> [symbol]` | What one read costs with and without the shield |
-| `ats compress-rule <file> [--write]` | Lossless Markdown rule compression, with a timestamped backup |
-
-`outline` and `slice` still exist for compatibility. Nothing new should use them.
-
-## Supported agents
-
-| Agent | Global target | Skill |
+| CLI Command | MCP Tool | Purpose |
 |---|---|---|
-| Antigravity / Gemini | `~/.gemini/config/rules/apex-token-shield.md` | `~/.gemini/config/skills/using-token-shield/` |
-| Universal agents standard | recognized automatically | `~/.agents/skills/using-token-shield/` |
-| OpenAI Codex CLI | `~/.codex/AGENTS.md` (delimited block) | `~/.codex/skills/using-token-shield/` |
-| Claude Code | `~/.claude/CLAUDE.md` (delimited block) | `~/.claude/skills/using-token-shield/` |
-| GitHub Copilot | `~/.copilot/copilot-instructions.md` | `~/.agents/skills/` |
-| Cursor | `.cursor/rules/apex-token-shield.mdc` | via rules |
-| Windsurf / Cline | `.windsurfrules`, `.clinerules` | via rules |
-| OpenCode | `~/.config/opencode/AGENTS.md` | `~/.config/opencode/skills/` |
+| `ats ctx <file> [symbol\|start:end]` | `ats_ctx` | One call: exact block + index of the rest (or file/dir digest) |
+| `ats search <pattern> [dir]` | `ats_search` | Symbol-annotated search skipping build dirs & lockfiles |
+| `ats diff [git-args...]` | `ats_diff` | Compact diff with lockfile/generated hunks suppressed |
+| `ats map [dir]` | `ats_map` | <=60-line repo architecture map (`.git/info/apex-map.md`) |
+| `ats run "<cmd>"` / `\| ats filter` | `ats_filter` | Compress noisy build/test logs, vault raw log safely |
+| `ats cost <file> [symbol]` | `ats_cost` | Honest multi-turn billed-token comparison for a file |
+| `ats mcp` | — | Start zero-dependency stdio MCP server for desktop apps |
+| `ats vault <info\|grep\|tail\|head>` | — | Query raw log of the last command without re-running |
+| `ats audit [dir]` | — | Audit per-turn rule tax, `@file` force-loads, MCP count |
+| `ats doctor` | — | Check Node, PATH, usage, kernel budget, and skill sync |
+| `ats gain [--reset\|--json]` | — | Measured CLI/MCP savings + modelled session savings |
+| `ats compress-rule <file> [--write]` | — | Losslessly compress bloated Markdown rules (with backup) |
 
-Installation is non-destructive: delimited markers, timestamped backups, and existing `@RTK.md` or custom hooks left alone. `--uninstall` restores shared files and keeps the backups.
+---
 
 ## Verification
 
 ```bash
-npm test            # 34 zero-dependency tests
+npm test            # zero-dependency test suite (CLI, MCP, hooks, installer, cost, auditor)
 npm run benchmark   # measured tool output, modelled session cost, break-even, calibration
 ats doctor
 node install.mjs --status
 node install.mjs --uninstall
 ```
-
-`benchmarks/tokenizer-calibration.json` records how far the built-in estimator is from a real BPE tokenizer, and `benchmarks/calibrate.py` regenerates it.
 
 ## License
 

@@ -152,3 +152,90 @@ test('scope="project" (--project <dir>) installs ONLY inside the target project 
     fs.rmSync(fakeProj, { recursive: true, force: true });
   }
 });
+
+test('uninstallApexShield NEVER deletes the shim directory or sibling binaries, even with legacy directory manifests', () => {
+  const fakeHome = fs.mkdtempSync(path.join(os.tmpdir(), 'ats-shim-safe-'));
+  try {
+    const shimDir =
+      process.platform === 'win32'
+        ? path.join(fakeHome, 'AppData', 'Roaming', 'npm')
+        : path.join(fakeHome, '.local', 'bin');
+    fs.mkdirSync(shimDir, { recursive: true });
+    fs.mkdirSync(path.join(fakeHome, '.claude'), { recursive: true });
+
+    const siblingBin = path.join(shimDir, 'other-tool.cmd');
+    fs.writeFileSync(siblingBin, '@echo off\r\necho keep-me\r\n', 'utf8');
+
+    const res = installApexShield({ homeDir: fakeHome, scope: 'agents', agents: ['claude'] });
+    // instantShims must record exact files, never directories
+    for (const entry of res.instantShims) {
+      assert.equal(fs.statSync(entry).isFile(), true, `instantShim must be a file, not a dir: ${entry}`);
+    }
+
+    // Also test legacy-manifest safety by simulating a manifest that stored the dir path
+    const manifestPath = path.join(fakeHome, '.apex-token-shield', 'install-manifest.json');
+    const manifest = JSON.parse(fs.readFileSync(manifestPath, 'utf8'));
+    manifest.instantShims = [shimDir];
+    fs.writeFileSync(manifestPath, JSON.stringify(manifest, null, 2), 'utf8');
+
+    uninstallApexShield({ homeDir: fakeHome });
+
+    assert.equal(fs.existsSync(shimDir), true, 'Shim directory MUST survive uninstall');
+    assert.equal(fs.existsSync(siblingBin), true, 'Sibling binary inside shim directory MUST survive uninstall');
+    assert.equal(fs.existsSync(path.join(shimDir, 'ats.cmd')), false, 'ats.cmd should be cleanly removed');
+    assert.equal(fs.existsSync(path.join(shimDir, 'ats')), false, 'ats shim should be cleanly removed');
+  } finally {
+    fs.rmSync(fakeHome, { recursive: true, force: true });
+  }
+});
+
+test('withMcp and withHooks register desktop MCP servers and Claude PreToolUse hooks and uninstall cleanly while preserving user entries', () => {
+  const fakeHome = fs.mkdtempSync(path.join(os.tmpdir(), 'ats-mcp-hook-'));
+  try {
+    fs.mkdirSync(path.join(fakeHome, '.cursor'), { recursive: true });
+    fs.mkdirSync(path.join(fakeHome, '.gemini', 'antigravity'), { recursive: true });
+    fs.mkdirSync(path.join(fakeHome, '.claude'), { recursive: true });
+
+    fs.writeFileSync(
+      path.join(fakeHome, '.cursor', 'mcp.json'),
+      JSON.stringify({ mcpServers: { existingServer: { command: 'echo', args: ['hi'] } } }, null, 2),
+      'utf8'
+    );
+    fs.writeFileSync(
+      path.join(fakeHome, '.claude', 'settings.json'),
+      JSON.stringify({ theme: 'dark', hooks: { PreToolUse: [{ matcher: 'Write', hooks: [] }] } }, null, 2),
+      'utf8'
+    );
+
+    installApexShield({
+      homeDir: fakeHome,
+      scope: 'all',
+      withMcp: true,
+      withHooks: true,
+    });
+
+    const cursorMcp = JSON.parse(fs.readFileSync(path.join(fakeHome, '.cursor', 'mcp.json'), 'utf8'));
+    assert.ok(cursorMcp.mcpServers.existingServer, 'Existing MCP server must be preserved');
+    assert.equal(cursorMcp.mcpServers['apex-token-shield'].command, 'node');
+    assert.equal(cursorMcp.mcpServers['apex-token-shield'].args[1], 'mcp');
+
+    const agyMcp = JSON.parse(fs.readFileSync(path.join(fakeHome, '.gemini', 'antigravity', 'mcp_config.json'), 'utf8'));
+    assert.ok(agyMcp.mcpServers['apex-token-shield']);
+
+    const claudeSettings = JSON.parse(fs.readFileSync(path.join(fakeHome, '.claude', 'settings.json'), 'utf8'));
+    assert.equal(claudeSettings.theme, 'dark');
+    assert.equal(claudeSettings.hooks.PreToolUse.length, 2);
+
+    uninstallApexShield({ homeDir: fakeHome });
+
+    const cursorAfter = JSON.parse(fs.readFileSync(path.join(fakeHome, '.cursor', 'mcp.json'), 'utf8'));
+    assert.ok(cursorAfter.mcpServers.existingServer);
+    assert.equal(cursorAfter.mcpServers['apex-token-shield'], undefined);
+
+    const claudeAfter = JSON.parse(fs.readFileSync(path.join(fakeHome, '.claude', 'settings.json'), 'utf8'));
+    assert.equal(claudeAfter.theme, 'dark');
+    assert.equal(claudeAfter.hooks.PreToolUse.length, 1);
+  } finally {
+    fs.rmSync(fakeHome, { recursive: true, force: true });
+  }
+});

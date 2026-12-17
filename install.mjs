@@ -12,7 +12,7 @@ import {
 import { auditEnvironment, doctorEnvironment } from './src/auditor.mjs';
 
 function printHelp() {
-  process.stdout.write(`Apex Token Shield Installer v2.0.0
+  process.stdout.write(`Apex Token Shield Installer v1.0.0
 
 Usage:
   npx -y github:Mahm0ud-Wageeh/apex-token-shield
@@ -25,11 +25,16 @@ Explicit Scope Flags:
   --project <folder>           3) Install ONLY inside a specific project folder (zero global changes)
   --workspace <folder>         Add project-folder rules alongside --all or --agent
 
+Optional Integrations:
+  --with-mcp                   Register zero-dependency MCP server (\`ats mcp\`) in detected desktop apps
+                               (Claude Desktop, Cursor, Windsurf, Antigravity)
+  --with-hooks                 Register Claude Code PreToolUse hook (\`ats-hook.mjs --rewrite\`)
+
 Management Flags:
   --status                     Show active agent integrations
   --uninstall [--project <d>]  Cleanly remove global (or project-level) Apex Token Shield
   --dry-run                    Preview targets without writing files
-  --doctor                     Diagnose why no savings are visible (PATH, install, usage)
+  --doctor                     Diagnose PATH, install, kernel budget, skill sync, and usage
 `);
 }
 
@@ -89,7 +94,7 @@ async function promptInteractiveTerminal(homeDir) {
     if (choice === '2') {
       const rawAgents = (
         await rl.question(
-          `Enter tool name(s) comma-separated [antigravity, claude, codex, copilot, universal] (default: ${defaultAgent}): `
+          `Enter tool name(s) comma-separated [antigravity, claude, codex, copilot, opencode, universal] (default: ${defaultAgent}): `
         )
       ).trim();
       const chosen = (rawAgents || defaultAgent)
@@ -146,6 +151,8 @@ async function main() {
   }
 
   const dryRun = args.includes('--dry-run');
+  const withMcp = args.includes('--with-mcp');
+  const withHooks = args.includes('--with-hooks');
   const hasAll = args.includes('--all');
   const agentVal = parseFlagValue(args, '--agent');
   const projectVal = parseFlagValue(args, '--project');
@@ -186,6 +193,8 @@ async function main() {
     scope: plan.scope,
     agents: plan.agents,
     workspaceDir: plan.workspaceDir,
+    withMcp,
+    withHooks,
     dryRun,
   });
 

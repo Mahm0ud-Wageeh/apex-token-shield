@@ -1,4 +1,2 @@
-<!-- APEX-TOKEN-SHIELD:START -->
 ## Apex Token Shield
-Read: `ats ctx <file> <sym>` (1 call, never outline-then-slice). Shell: `ats run "<cmd>"` / `ats diff`. No whole files >150L. 2 identical failures: stop and trace.
-<!-- APEX-TOKEN-SHIELD:END -->
+Read bounded in 1 call (`ats ctx`, MCP `ats_ctx`, or native line-range; never outline-then-slice, no whole files >150L). Filter logs/diffs (`ats run`/`diff`). Batch parallel calls. 2 identical failures: stop & trace. Tags: `[eco]`, `[max]`.

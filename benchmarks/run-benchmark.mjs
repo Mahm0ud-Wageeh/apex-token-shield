@@ -18,6 +18,7 @@
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { execFileSync } from 'node:child_process';
 import { estimateTokens, formatCompactNumber } from '../src/tokens.mjs';
 import { contextBundle, outlineTarget } from '../src/code-intel.mjs';
@@ -26,7 +27,7 @@ import { generateRepoMap } from '../src/repo-map.mjs';
 import { compareStrategies, billedTokens, breakEvenReadTokens, kernelTax, DEFAULT_SESSION } from '../src/cost.mjs';
 import { searchCode } from '../src/code-intel.mjs';
 
-const ROOT = path.resolve(path.dirname(new URL(import.meta.url).pathname), '..');
+const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 
 function buildModule(functions) {
   const blocks = ["import crypto from 'node:crypto';", '', 'export class EnterpriseOrderService {'];
@@ -220,7 +221,7 @@ function run() {
     out.push('PART 1 — TOOL OUTPUT (measured: real text through the real functions)');
     out.push('Baseline is the text the same step emits without the shield: a whole-file read, the raw log,');
     out.push('the raw diff. That is what the tool replaces. It is not a claim about what every agent does.');
-    out.push(`${pad('Scenario', 34)} | ${pad('baseline', 18)} | ${pad('v2 shield', 18)} | cut`);
+    out.push(`${pad('Scenario', 34)} | ${pad('baseline', 18)} | ${pad('with ats', 18)} | cut`);
     out.push(`${'-'.repeat(34)}-+-${'-'.repeat(18)}-+-${'-'.repeat(18)}-+-${'-'.repeat(6)}`);
     let baseTotal = 0;
     let v2Total = 0;
@@ -272,9 +273,9 @@ function run() {
     out.push('PART 2 — BILLED SESSION (modelled)');
     out.push(`Model: context ${S.contextTokens} tok before the read, ${S.turnsRemaining} turns billed after it.`);
     out.push('Each turn re-bills the whole context; each appended token is billed once per remaining turn.');
-    out.push('"v1" is outline followed by slice (2 calls). "v2" is one ctx call.');
+    out.push('"two-call" is outline followed by slice (2 calls). "one-call" is one ctx call.');
     out.push('');
-    out.push(`${pad('Scenario', 34)} | ${pad('baseline billed', 16)} | ${pad('v1 billed', 16)} | ${pad('v2 billed', 16)} | v2 cut`);
+    out.push(`${pad('Scenario', 34)} | ${pad('baseline billed', 16)} | ${pad('two-call billed', 16)} | ${pad('one-call billed', 16)} | cut`);
     out.push(`${'-'.repeat(34)}-+-${'-'.repeat(16)}-+-${'-'.repeat(16)}-+-${'-'.repeat(16)}-+-${'-'.repeat(6)}`);
     let bBilled = 0;
     let v1Billed = 0;
@@ -311,9 +312,9 @@ function run() {
     out.push('PART 4 — ALWAYS-ON TAX (modelled)');
     const kernelV2 = estimateTokens(fs.readFileSync(path.join(ROOT, 'kernel', 'apex-kernel.md'), 'utf8').replaceAll('{{ATS_CMD}}', 'ats'));
     const kernelV1 = previousKernelTokens();
-    out.push(`Kernel block: v1 ${kernelV1 ?? '?'} tok/turn -> v2 ${kernelV2} tok/turn`);
+    out.push(`Kernel block: verbose ${kernelV1 ?? '?'} tok/turn -> compact ${kernelV2} tok/turn`);
     for (const turns of [30, 60, 120]) {
-      out.push(`  ${pad(`${turns}-turn session`, 20)} v1 ${pad(formatCompactNumber(kernelTax({ kernelTokens: kernelV1 ?? 0, sessionTurns: turns })), 10)} v2 ${formatCompactNumber(kernelTax({ kernelTokens: kernelV2, sessionTurns: turns }))} tok`);
+      out.push(`  ${pad(`${turns}-turn session`, 20)} verbose ${pad(formatCompactNumber(kernelTax({ kernelTokens: kernelV1 ?? 0, sessionTurns: turns })), 10)} compact ${formatCompactNumber(kernelTax({ kernelTokens: kernelV2, sessionTurns: turns }))} tok`);
     }
 
     const calibrationPath = path.join(ROOT, 'benchmarks', 'tokenizer-calibration.json');

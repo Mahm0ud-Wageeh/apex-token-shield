@@ -38,11 +38,13 @@ test('Progressive SKILL.md complies with agentskills.io SDO rules and states the
   assert.match(body, /Substitute the call/i);
   assert.match(body, /ats ctx/);
   assert.ok(fs.existsSync(path.resolve('skills/using-token-shield/references/cli-playbook.md')));
+  assert.ok(fs.existsSync(path.resolve('skills/using-token-shield/references/model-routing.md')));
+  assert.ok(fs.existsSync(path.resolve('skills/using-token-shield/references/desktop-prompt-pack.md')));
 });
 
 test('Every advertised command exists in the CLI help text', () => {
   const help = fs.readFileSync(path.resolve('bin/ats.mjs'), 'utf8');
-  for (const cmd of ['ctx', 'filter', 'doctor', 'cost', 'run', 'diff', 'map', 'audit', 'gain', 'vault', 'search']) {
+  for (const cmd of ['ctx', 'filter', 'doctor', 'cost', 'run', 'diff', 'map', 'audit', 'gain', 'vault', 'search', 'mcp']) {
     assert.match(help, new RegExp(`case '${cmd}'`), `bin/ats.mjs is missing the "${cmd}" subcommand`);
   }
 });
@@ -53,6 +55,7 @@ test('All cross-agent workspace templates and the hook script exist', () => {
     'templates/cursor-apex-shield.mdc',
     'templates/.windsurfrules',
     'templates/.clinerules',
+    'templates/desktop-custom-instructions.md',
     'hooks/ats-hook.mjs',
     'benchmarks/tokenizer-calibration.json',
   ]) {

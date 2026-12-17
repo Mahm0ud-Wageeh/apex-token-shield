@@ -58,9 +58,19 @@ function collectRuleCandidates(homeDir, workspaceDir) {
 function countConfiguredMcpServers(homeDir, workspaceDir) {
   const mcpConfigs = [
     path.join(homeDir, '.gemini', 'config', 'mcp_config.json'),
+    path.join(homeDir, '.gemini', 'antigravity', 'mcp_config.json'),
     path.join(homeDir, '.claude.json'),
     path.join(homeDir, '.claude', 'settings.json'),
+    path.join(homeDir, '.cursor', 'mcp.json'),
+    path.join(homeDir, '.codeium', 'windsurf', 'mcp_config.json'),
   ];
+  if (process.platform === 'win32' && process.env.APPDATA) {
+    mcpConfigs.push(path.join(process.env.APPDATA, 'Claude', 'claude_desktop_config.json'));
+  } else if (process.platform === 'darwin') {
+    mcpConfigs.push(path.join(homeDir, 'Library', 'Application Support', 'Claude', 'claude_desktop_config.json'));
+  } else {
+    mcpConfigs.push(path.join(homeDir, '.config', 'Claude', 'claude_desktop_config.json'));
+  }
   if (workspaceDir) {
     mcpConfigs.push(path.join(path.resolve(workspaceDir), '.mcp.json'));
   }
@@ -285,10 +295,19 @@ function commandOnPath(binName, envPath = process.env.PATH || '') {
   return null;
 }
 
+export function extractShieldBlock(content) {
+  const normalized = String(content ?? '').replace(/\r\n/g, '\n');
+  const startMarker = '<!-- APEX-TOKEN-SHIELD:START -->';
+  const endMarker = '<!-- APEX-TOKEN-SHIELD:END -->';
+  const startIdx = normalized.indexOf(startMarker);
+  const endIdx = normalized.indexOf(endMarker);
+  if (startIdx === -1 || endIdx === -1 || endIdx <= startIdx) return null;
+  return normalized.slice(startIdx + startMarker.length, endIdx).trim();
+}
+
 /**
- * Diagnose the two failures v1 could not report on: the CLI never running
- * (so the ledger stays at zero and the user sees "no result"), and the
- * always-on block taxing every turn without ever being used.
+ * Diagnose why a user may see no token savings: CLI not on PATH, CLI never
+ * invoked, kernel block missing or oversized, or stale skill copies.
  */
 export function doctorEnvironment({ homeDir = os.homedir(), workspaceDir = process.cwd(), stateDir } = {}) {
   const checks = [];
@@ -307,50 +326,100 @@ export function doctorEnvironment({ homeDir = os.homedir(), workspaceDir = proce
     detail: atsPath || '`ats` is not on PATH',
     fix: atsPath
       ? null
-      : 'Reinstall with `npx -y github:Mahm0ud-Wageeh/apex-token-shield --agent <tool>`, or add the shim directory to PATH. Until this passes every instruction the agent reads about `ats` fails as "command not found".',
+      : 'Reinstall with `npx -y github:Mahm0ud-Wageeh/apex-token-shield --agent <tool>`, or add the shim directory to PATH. Until this passes CLI commands resolve via absolute node path or fail as "command not found".',
   });
 
   const ledger = readLedger(stateDir);
   checks.push({
     id: 'cli-actually-used',
     ok: ledger.totalCalls > 0,
-    detail: ledger.totalCalls > 0 ? `${ledger.totalCalls} calls recorded` : 'ledger is empty — the CLI has never run on this machine',
+    detail: ledger.totalCalls > 0 ? `${ledger.totalCalls} calls recorded` : 'ledger is empty — the CLI/MCP has never run on this machine',
     fix:
       ledger.totalCalls > 0
         ? null
-        : 'This is the "no result" symptom: the agent is not calling the CLI, so nothing is filtered. Check the always-on block is present and that `ats` resolves.',
+        : 'No calls recorded yet. Verify the always-on block is installed, `ats` resolves, or connect the MCP server (`ats mcp`) in your desktop app.',
   });
 
   const audit = auditEnvironment({ homeDir, workspaceDir, stateDir });
-  const kernel = audit.items.find((i) => /APEX-TOKEN-SHIELD|apex-token-shield/.test(fs.existsSync(i.filePath) ? fs.readFileSync(i.filePath, 'utf8') : ''));
-  const kernelFile = audit.items.find((i) => {
-    if (!fs.existsSync(i.filePath)) return false;
-    return fs.readFileSync(i.filePath, 'utf8').includes('APEX-TOKEN-SHIELD:START');
-  });
+  const kernelEntries = [];
+  for (const item of audit.items) {
+    if (!fs.existsSync(item.filePath)) continue;
+    const raw = fs.readFileSync(item.filePath, 'utf8');
+    const block = extractShieldBlock(raw);
+    if (block !== null) {
+      kernelEntries.push({
+        filePath: item.filePath,
+        blockTokens: estimateTokens(block),
+        fileTokens: item.tokens,
+      });
+    }
+  }
+
   checks.push({
     id: 'kernel-installed',
-    ok: Boolean(kernelFile),
-    detail: kernelFile ? kernelFile.filePath : 'no always-on block found in any agent instruction file',
-    fix: kernelFile ? null : 'Run the installer for your agent (--agent codex / claude / antigravity).',
+    ok: kernelEntries.length > 0,
+    detail:
+      kernelEntries.length > 0
+        ? `${kernelEntries.length} file(s) (${kernelEntries[0].filePath}${kernelEntries.length > 1 ? `, +${kernelEntries.length - 1} more` : ''})`
+        : 'no always-on block found in any agent instruction file',
+    fix: kernelEntries.length > 0 ? null : 'Run the installer for your agent (--all / --agent <tool> / --project <dir>).',
   });
 
-  const kernelTokens = kernelFile ? kernelFile.tokens : 0;
+  const heaviest = kernelEntries.reduce((max, cur) => (cur.blockTokens > (max?.blockTokens ?? -1) ? cur : max), null);
+  const kernelTokens = heaviest ? heaviest.blockTokens : 0;
   const inflatedByPath = kernelTokens > 70 && !atsPath;
   checks.push({
     id: 'kernel-budget',
-    ok: kernelTokens <= 70,
-    detail: inflatedByPath
-      ? `${kernelTokens} tokens/turn (includes the absolute CLI path because \`ats\` is not on PATH)`
-      : `${kernelTokens} tokens/turn always on`,
-    fix:
-      kernelTokens <= 70
-        ? null
+    ok: kernelEntries.length > 0 && kernelTokens <= 70,
+    detail:
+      kernelEntries.length === 0
+        ? 'not installed'
         : inflatedByPath
-          ? 'Fix PATH first: the block then drops to about 58 tokens/turn. Until then it carries the full node invocation on every turn.'
-          : 'The block is larger than the 70-token budget. Run `ats audit` and trim it; every turn of every session pays this.',
+          ? `${kernelTokens} tokens/turn in shield block (includes absolute CLI path because \`ats\` is not on PATH)`
+          : `${kernelTokens} tokens/turn in shield block (max across ${kernelEntries.length} file(s))`,
+    fix:
+      kernelEntries.length === 0
+        ? 'Install Apex Token Shield first.'
+        : kernelTokens <= 70
+          ? null
+          : inflatedByPath
+            ? 'Add `ats` to PATH and reinstall so the block drops under 70 tokens/turn.'
+            : `Reinstall to refresh the oversized block in ${heaviest.filePath} (budget: <=70 tokens/turn).`,
   });
 
-  return { checks, kernelTokens, ledger, audit, formatted: formatDoctor(checks) };
+  // Check if deployed skill copies match the engine's canonical SKILL.md
+  const resolvedState = resolveStateDir(stateDir);
+  const engineSkillPath = path.join(resolvedState, 'skills', 'using-token-shield', 'SKILL.md');
+  const staleSkills = [];
+  if (fs.existsSync(engineSkillPath)) {
+    const canonical = fs.readFileSync(engineSkillPath, 'utf8').replace(/\r\n/g, '\n');
+    const skillLocations = [
+      path.join(homeDir, '.agents', 'skills', 'using-token-shield', 'SKILL.md'),
+      path.join(homeDir, '.gemini', 'config', 'skills', 'using-token-shield', 'SKILL.md'),
+      path.join(homeDir, '.claude', 'skills', 'using-token-shield', 'SKILL.md'),
+      path.join(homeDir, '.codex', 'skills', 'using-token-shield', 'SKILL.md'),
+      path.join(homeDir, '.config', 'opencode', 'skills', 'using-token-shield', 'SKILL.md'),
+    ];
+    for (const loc of skillLocations) {
+      if (!fs.existsSync(loc)) continue;
+      const cur = fs.readFileSync(loc, 'utf8').replace(/\r\n/g, '\n');
+      if (cur !== canonical) staleSkills.push(loc);
+    }
+    checks.push({
+      id: 'skill-sync',
+      ok: staleSkills.length === 0,
+      detail:
+        staleSkills.length === 0
+          ? 'all installed SKILL.md copies match engine'
+          : `${staleSkills.length} stale copy(s): ${staleSkills.join(', ')}`,
+      fix:
+        staleSkills.length === 0
+          ? null
+          : 'Re-run the installer (--all or --agent <tool>) to sync outdated SKILL.md copies.',
+    });
+  }
+
+  return { checks, kernelTokens, staleSkills, ledger, audit, formatted: formatDoctor(checks) };
 }
 
 export function formatDoctor(checks) {

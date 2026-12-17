@@ -1,0 +1,260 @@
+import fs from 'node:fs';
+import path from 'node:path';
+import process from 'node:process';
+import readline from 'node:readline';
+import { contextBundle, searchCode } from './code-intel.mjs';
+import { compactGitDiff, filterStream } from './log-shield.mjs';
+import { generateRepoMap } from './repo-map.mjs';
+import { estimateTokens, formatCompactNumber } from './tokens.mjs';
+import { compareStrategies, breakEvenReadTokens, DEFAULT_SESSION } from './cost.mjs';
+
+export const MCP_SERVER_INFO = {
+  name: 'apex-token-shield',
+  version: '1.0.0',
+};
+
+export const MCP_TOOLS = [
+  {
+    name: 'ats_ctx',
+    description: 'One-call surgical read: returns exact symbol/line-range + rest-of-file index, or a structural digest of a file/dir.',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        path: { type: 'string', description: 'File or directory path' },
+        target: { type: 'string', description: 'Optional symbol name or start:end line range' },
+        pad: { type: 'number', description: 'Optional context lines around target (default 2)' },
+      },
+      required: ['path'],
+    },
+  },
+  {
+    name: 'ats_search',
+    description: 'Symbol-annotated code search that skips build directories and lockfiles.',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        pattern: { type: 'string', description: 'Search string or regex pattern' },
+        dir: { type: 'string', description: 'Root directory (default ".")' },
+        max: { type: 'number', description: 'Max matches (default 40)' },
+      },
+      required: ['pattern'],
+    },
+  },
+  {
+    name: 'ats_diff',
+    description: 'Compact git diff with lockfile and generated hunks suppressed.',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        dir: { type: 'string', description: 'Repository directory (default cwd)' },
+        args: {
+          type: 'array',
+          items: { type: 'string' },
+          description: 'Optional extra git diff args (e.g. ["--staged"])',
+        },
+      },
+    },
+  },
+  {
+    name: 'ats_map',
+    description: 'Generate a compact <=60-line repository architecture map.',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        dir: { type: 'string', description: 'Repository directory (default ".")' },
+        write: { type: 'boolean', description: 'Save to .git/info/apex-map.md (default false)' },
+      },
+    },
+  },
+  {
+    name: 'ats_filter',
+    description: 'Compress noisy build or test log text while keeping all errors and summaries.',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        text: { type: 'string', description: 'Raw command or log output to compress' },
+        maxLines: { type: 'number', description: 'Max output lines (default 45)' },
+      },
+      required: ['text'],
+    },
+  },
+  {
+    name: 'ats_cost',
+    description: 'Compare honest multi-turn billed token cost for full read vs one-call ats_ctx.',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        path: { type: 'string', description: 'File path to measure' },
+        symbol: { type: 'string', description: 'Optional target symbol' },
+        contextTokens: { type: 'number', description: 'Existing context size in tokens' },
+        turnsRemaining: { type: 'number', description: 'Turns remaining in session' },
+      },
+      required: ['path'],
+    },
+  },
+];
+
+function computeCostText({ filePath, symbol, contextTokens, turnsRemaining }) {
+  const resolved = path.resolve(filePath);
+  if (!fs.existsSync(resolved)) throw new Error(`File not found: ${filePath}`);
+  const content = fs.readFileSync(resolved, 'utf8');
+  const fullTokens = estimateTokens(content);
+  const digestTokens = estimateTokens(contextBundle(resolved, null, { recordTelemetry: false }));
+  const blockTokens = estimateTokens(contextBundle(resolved, symbol || undefined, { recordTelemetry: false }));
+
+  const ctxTok = Number.isFinite(contextTokens) ? contextTokens : DEFAULT_SESSION.contextTokens;
+  const turns = Number.isFinite(turnsRemaining) ? turnsRemaining : DEFAULT_SESSION.turnsRemaining;
+
+  const oneCall = compareStrategies({
+    baseline: [fullTokens],
+    shielded: [blockTokens],
+    contextTokens: ctxTok,
+    turnsRemaining: turns,
+  });
+  const twoCall = compareStrategies({
+    baseline: [fullTokens],
+    shielded: [digestTokens, blockTokens],
+    contextTokens: ctxTok,
+    turnsRemaining: turns,
+  });
+  const breakEven = breakEvenReadTokens({
+    contextTokens: ctxTok,
+    turnsRemaining: turns,
+    outlineTokens: digestTokens,
+    sliceTokens: blockTokens,
+  });
+
+  return [
+    `=== ats_cost :: ${path.basename(resolved)}${symbol ? ` :: ${symbol}` : ''} ===`,
+    `Full read (1 call): ${fullTokens} tok | ats_ctx (1 call): ${blockTokens} tok`,
+    `Billed (ctx ${ctxTok} tok, ${turns} turns): ${oneCall.shieldedBilled} vs ${oneCall.baselineBilled} -> ${oneCall.saved >= 0 ? 'saves' : 'costs'} ${formatCompactNumber(Math.abs(oneCall.saved))} tok (${oneCall.savedPct}%)`,
+    `Two-call (outline+slice): ${twoCall.shieldedBilled} vs ${twoCall.baselineBilled} -> ${twoCall.saved >= 0 ? 'saves' : 'costs'} ${formatCompactNumber(Math.abs(twoCall.saved))} tok (${twoCall.savedPct}%)`,
+    Number.isFinite(breakEven)
+      ? `Two-call break-even: >~${Math.round(breakEven)} tok full read.`
+      : 'Two-call break-even: cannot win at this turn horizon.',
+  ].join('\n');
+}
+
+export function executeMcpTool(name, args = {}) {
+  switch (name) {
+    case 'ats_ctx': {
+      if (!args.path) throw new Error('ats_ctx requires "path"');
+      const pad = typeof args.pad === 'number' ? args.pad : 2;
+      return contextBundle(args.path, args.target || undefined, { pad });
+    }
+    case 'ats_search': {
+      if (!args.pattern) throw new Error('ats_search requires "pattern"');
+      const maxMatches = typeof args.max === 'number' ? args.max : 40;
+      return searchCode(args.pattern, args.dir || '.', { maxMatches });
+    }
+    case 'ats_diff': {
+      const gitArgs = Array.isArray(args.args) ? args.args.map(String) : [];
+      const cwd = args.dir ? path.resolve(args.dir) : process.cwd();
+      return compactGitDiff(gitArgs, { cwd });
+    }
+    case 'ats_map': {
+      const res = generateRepoMap(args.dir || '.', { writeToFile: Boolean(args.write) });
+      return res.content;
+    }
+    case 'ats_filter': {
+      if (typeof args.text !== 'string') throw new Error('ats_filter requires string "text"');
+      const maxLines = typeof args.maxLines === 'number' ? args.maxLines : 45;
+      return filterStream(args.text, { maxLines }).text;
+    }
+    case 'ats_cost': {
+      if (!args.path) throw new Error('ats_cost requires "path"');
+      return computeCostText({
+        filePath: args.path,
+        symbol: args.symbol,
+        contextTokens: args.contextTokens,
+        turnsRemaining: args.turnsRemaining,
+      });
+    }
+    default:
+      throw new Error(`Unknown tool: ${name}`);
+  }
+}
+
+export function handleMcpMessage(msg) {
+  if (!msg || typeof msg !== 'object') {
+    return { jsonrpc: '2.0', id: null, error: { code: -32600, message: 'Invalid Request' } };
+  }
+
+  const { id, method, params = {} } = msg;
+  const isNotification = id === undefined || id === null;
+
+  if (method === 'notifications/initialized' || method === 'notifications/cancelled') {
+    return null;
+  }
+
+  if (method === 'initialize') {
+    const protocolVersion = typeof params.protocolVersion === 'string' ? params.protocolVersion : '2024-11-05';
+    return {
+      jsonrpc: '2.0',
+      id,
+      result: {
+        protocolVersion,
+        capabilities: { tools: {} },
+        serverInfo: MCP_SERVER_INFO,
+      },
+    };
+  }
+
+  if (method === 'ping') {
+    return { jsonrpc: '2.0', id, result: {} };
+  }
+
+  if (method === 'tools/list') {
+    return { jsonrpc: '2.0', id, result: { tools: MCP_TOOLS } };
+  }
+
+  if (method === 'tools/call') {
+    try {
+      const text = executeMcpTool(params.name, params.arguments || {});
+      return {
+        jsonrpc: '2.0',
+        id,
+        result: {
+          content: [{ type: 'text', text: String(text) }],
+        },
+      };
+    } catch (err) {
+      return {
+        jsonrpc: '2.0',
+        id,
+        result: {
+          content: [{ type: 'text', text: `Error: ${err.message}` }],
+          isError: true,
+        },
+      };
+    }
+  }
+
+  if (isNotification) return null;
+
+  return {
+    jsonrpc: '2.0',
+    id,
+    error: { code: -32601, message: `Method not found: ${method}` },
+  };
+}
+
+export function startMcpServer({ input = process.stdin, output = process.stdout } = {}) {
+  const rl = readline.createInterface({ input, crlfDelay: Infinity });
+  rl.on('line', (line) => {
+    const trimmed = line.trim();
+    if (!trimmed) return;
+    let parsed;
+    try {
+      parsed = JSON.parse(trimmed);
+    } catch {
+      const errResp = { jsonrpc: '2.0', id: null, error: { code: -32700, message: 'Parse error' } };
+      output.write(JSON.stringify(errResp) + '\n');
+      return;
+    }
+    const resp = handleMcpMessage(parsed);
+    if (resp) {
+      output.write(JSON.stringify(resp) + '\n');
+    }
+  });
+}
