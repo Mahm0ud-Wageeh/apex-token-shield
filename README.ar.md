@@ -15,9 +15,15 @@
 
 ## لماذا Apex Token Shield؟
 
-في كل دورة محادثة مع أي نموذج ذكاء اصطناعي، يُعاد تحصيل السياق كاملًا. أي ملف كامل يُقرأ بلا داعي، أو ملف قفل في `git diff`، أو سجل اختبارات طويل، أو نداء إضافي غير ضروري يُدفع ثمنه مرارًا في كل رسالة تالية.
+مخرجات الأدوات الطويلة ممكن تتبعت للنموذج في رسائل لاحقة. الأداة بتقدّر حجم النص، والتكلفة الفعلية بتعتمد على تسعير المزوّد والتخزين المؤقت والسياق اللي التطبيق بيبعته.
 
-**Apex Token Shield** يقلل استهلاك التوكنات الحقيقي في **كل** بيئات العمل — حتى بدون Terminal:
+جرّب من مجلد المشروع باستخدام Node.js 20 أو 22. أول أمر بيعرض مقتطف مرقّم، والاختبار الأخير بيقارن حجم المخرجات وبيقدّر تكلفة الجلسة بشكل منفصل.
+
+```sh
+node bin/ats.mjs ctx src/tokens.mjs 1:5
+npm test
+npm run benchmark
+```
 
 1. **تطبيقات الديسكتوب والدردشة (بدون Terminal):** خادم **MCP مدمج بدون اعتماديات (`ats mcp`)** لتطبيقات Claude Desktop و Cursor و Windsurf و Antigravity — بالإضافة إلى حزمة تعليمات مختصرة (<120 توكن) في `templates/desktop-custom-instructions.md` لتطبيقات ChatGPT و Claude Web/Projects و Gemini App/Gems.
 2. **وكلاء الـ IDE والأدوات الأصلية:** نواة دائمة تحت 70 توكن + مهارة `SKILL.md` توجه الوكيل لاستخدام القراءة المحددة بنداء واحد (نطاق أسطر أصلي أو MCP `ats_ctx` أو CLI `ats ctx`)، ودمج النداءات المتوازية، والحفاظ على Prompt Cache.
@@ -142,7 +148,6 @@ npm run benchmark
 npm run benchmark:api   # اختياري: قياس حقيقي من Anthropic أو Gemini أو OpenAI
 ats doctor
 node install.mjs --status
-node install.mjs --uninstall
 ```
 
 ## الترخيص

@@ -1,6 +1,6 @@
 # Apex Token Shield (`ats`)
 
-> Zero-dependency context and token control for AI desktop apps, IDE agents, and CLIs — built-in MCP server, one-call surgical reads, filtered shell output, multi-model routing, and honest billed-context math.
+> A local CLI and MCP server for coding agents. Extract a function, filter a build log or inspect a diff before it enters the conversation. No runtime dependencies.
 
 [![npm version](https://img.shields.io/npm/v/apex-token-shield.svg)](https://www.npmjs.com/package/apex-token-shield)
 [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](./LICENSE)
@@ -15,9 +15,17 @@
 
 ## Why Apex Token Shield exists
 
-Every turn in an AI session re-bills the entire conversation history. A single bloated file read, lockfile diff, noisy test log, or unnecessary extra round-trip gets billed again on every remaining turn.
+Long tool responses can be sent back to the model on later turns. Apex estimates the size of that text. Actual charges depend on provider pricing, caching and what the client sends.
 
-**Apex Token Shield** cuts real billed token burn across **any** AI workflow — with or without a terminal:
+Try it from a checkout with Node.js 20 or 22. No install or API key is needed.
+
+```sh
+node bin/ats.mjs ctx src/tokens.mjs 1:5
+npm test
+npm run benchmark
+```
+
+The first command shows a numbered excerpt. The benchmark compares tool output and models session costs separately.
 
 1. **Desktop & Chat Apps (Zero Terminal):** Built-in zero-dependency **MCP server (`ats mcp`)** for Claude Desktop, Cursor, Windsurf, and Antigravity — plus an ultra-compact **Desktop Custom Instructions Pack** (`templates/desktop-custom-instructions.md`) for ChatGPT, Claude Web/Projects, and Gemini App/Gems.
 2. **IDE & Native-Tool Agents:** Sub-70-token universal kernel + progressive `SKILL.md` that uses 1-call bounded reads (native line ranges, MCP `ats_ctx`, or CLI `ats ctx`), parallel call batching, and prefix-cache hygiene.
@@ -146,7 +154,6 @@ npm run benchmark       # offline measured tool output + modelled session cost +
 npm run benchmark:api   # optional real Anthropic/Gemini/OpenAI API billing proof (see benchmarks/real-api-proof.md)
 ats doctor
 node install.mjs --status
-node install.mjs --uninstall
 ```
 
 ## License
