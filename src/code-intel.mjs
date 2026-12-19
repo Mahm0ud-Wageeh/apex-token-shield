@@ -1,6 +1,6 @@
 import fs from 'node:fs';
 import path from 'node:path';
-import { isIgnoredPath, isLockOrGeneratedFile } from './tokens.mjs';
+import { estimateTokens, isIgnoredPath, isLockOrGeneratedFile } from './tokens.mjs';
 import { recordSavings } from './ledger.mjs';
 
 const CODE_EXTENSIONS = new Set([
@@ -765,7 +765,7 @@ export function searchCode(pattern, targetPath = '.', { maxMatches = 40, recordT
     regex = new RegExp(escaped, 'i');
   }
 
-  let rawScanned = '';
+  let scannedTokens = 0;
   const hits = [];
 
   for (const file of files) {
@@ -776,7 +776,7 @@ export function searchCode(pattern, targetPath = '.', { maxMatches = 40, recordT
     }
     scanned++;
     const content = fs.readFileSync(file, 'utf8');
-    rawScanned += content;
+    if (recordTelemetry) scannedTokens += estimateTokens(content);
     if (!regex.test(content)) continue;
 
     const { lines, symbols } = parseFileSymbols(content, file);
@@ -784,7 +784,8 @@ export function searchCode(pattern, targetPath = '.', { maxMatches = 40, recordT
 
     for (let i = 0; i < lines.length; i += 1) {
       if (hits.length >= maxMatches) break;
-      if (!regex.test(lines[i])) continue;
+      const offset = lines[i].search(regex);
+      if (offset < 0) continue;
 
       const lineNo = i + 1;
       let enclosing = null;
@@ -797,7 +798,9 @@ export function searchCode(pattern, targetPath = '.', { maxMatches = 40, recordT
       }
 
       const scopeTag = enclosing ? ` [${enclosing.name} L${enclosing.startLine}-L${enclosing.endLine}]` : '';
-      const snippet = lines[i].trim().slice(0, 140);
+      const from = Math.max(0, offset - 40);
+      const snippet = (from ? '…' : '') + lines[i].slice(from, from + 140).trim() +
+        (from + 140 < lines[i].length ? '…' : '');
       hits.push(`${rel}:${lineNo}${scopeTag} -> ${snippet}`);
     }
   }
@@ -814,7 +817,7 @@ export function searchCode(pattern, targetPath = '.', { maxMatches = 40, recordT
       : `# Search "${pattern}" — 0 matches across ${scope}.`;
 
   if (recordTelemetry) {
-    recordSavings({ cmd: 'search', rawText: rawScanned, outText: output, stateDir });
+    recordSavings({ cmd: 'search', rawTokens: scannedTokens, outText: output, stateDir });
   }
   return output;
 }

@@ -1,5 +1,5 @@
 import { spawnSync } from 'node:child_process';
-import { isLockOrGeneratedFile } from './tokens.mjs';
+import { estimateTokens, isLockOrGeneratedFile } from './tokens.mjs';
 import { recordSavings, saveToVault } from './ledger.mjs';
 
 // eslint-disable-next-line no-control-regex
@@ -8,7 +8,7 @@ const ANSI_REGEX = /\u001b\[[0-9;?]*[A-Za-z]|\u001b\][^\u0007]*\u0007/g;
 // v1 anchored a \b after every alternative, so the most common pass lines
 // ("✔ some test name") never matched and were never collapsed.
 const PASS_LINE_REGEX = /^\s*(?:✔|✓|PASS\b|ok\s+\d+\b|test\s+.*\.\.\.\s*ok\b)/i;
-const ERROR_SIGNAL_REGEX = /(?:✖|✗|FAIL|ERROR|ERR_|Exception|Traceback|AssertionError|SyntaxError|TypeError|ReferenceError|panic:|fatal:|warning:|DeprecationWarning|^\s+at\s+\S+)/i;
+const ERROR_SIGNAL_REGEX = /(?:✖|✗|^\s*not ok\b|FAIL|ERROR|ERR_|Exception|Traceback|AssertionError|SyntaxError|TypeError|ReferenceError|panic:|fatal:|warning:|DeprecationWarning|^\s+at\s+\S+)/i;
 const SUMMARY_LINE_REGEX = /^(?:\s*(?:ℹ|Tests?:|Test Suites?:|Suites?:|Ran \d+ tests|test result:|passed|failed|\d+ passing|\d+ failing))/i;
 
 function normalizeRawLine(rawLine) {
@@ -96,44 +96,68 @@ function vaultNotice(meta) {
   return '\n[Vault: ' + meta.totalLines + ' lines saved. Query with ats_vault or ats vault grep <pattern>]';
 }
 
-export function runFiltered(commandString, { cwd = process.cwd(), maxLines = 55, stateDir, recordTelemetry = true } = {}) {
-  if (!commandString || !commandString.trim()) {
-    throw new Error('ats run requires a command to execute');
+const DEFAULT_LOG_BUDGET = 1600;
+
+function checkBudget(budget) {
+  if (!Number.isInteger(budget) || budget < 128 || budget > 32000) {
+    throw new Error('budget must be an integer from 128 to 32000');
   }
+}
 
+// Apply a second bound after line selection. A single JSON diagnostic can be megabytes.
+function fitLog(text, budget, exitCode, notice) {
+  const fits = value => estimateTokens(value + notice + '\n') <= budget;
+  if (fits(text)) return text + notice;
+  const header = '[ats] Log shortened to fit budget.' + (exitCode ? ' Exit ' + exitCode + '.' : '');
+  const lines = text.split('\n');
+  const chosen = new Map();
+  let remaining = budget - estimateTokens(header + notice + '\n');
+  const render = () => [header, ...[...chosen.keys()].sort((a, b) => a - b).map(i => chosen.get(i))].join('\n');
+  const priority = lines.map((line, index) => {
+    const at = line.search(ERROR_SIGNAL_REGEX);
+    const rank = at >= 0 && !/^\s*(?:at\s|(?:Deprecation)?Warning:|\[ats\])/i.test(line) ? 0 :
+      SUMMARY_LINE_REGEX.test(line) ? 1 : at >= 0 ? 2 : 3;
+    return { index, at, rank };
+  }).sort((a, b) => a.rank - b.rank);
+  for (const { index, at } of priority) {
+    const line = lines[index];
+    const cost = estimateTokens(line + '\n');
+    if (cost <= remaining) {
+      chosen.set(index, line);
+      remaining -= cost;
+      continue;
+    }
+    if (chosen.size) continue;
+    // Keep the diagnostic itself even if it follows a giant prefix. Avoid splitting surrogate pairs.
+    let width = Math.min(budget * 4, line.length);
+    while (width >= 12) {
+      let start = Math.max(0, Math.min(line.length - width, at - Math.floor(width / 4)));
+      if (/[\uDC00-\uDFFF]/.test(line[start])) start++;
+      const end = start + width;
+      const fragment = line.slice(start, end).replace(/[\uD800-\uDBFF]$/, '');
+      chosen.set(index, (start ? '…' : '') + fragment + (end < line.length ? '…' : ''));
+      if (fits(render())) { remaining = budget - estimateTokens(render() + notice + '\n'); break; }
+      chosen.delete(index);
+      width = Math.floor(width * 0.75);
+    }
+  }
+  return render() + notice;
+}
+
+export function runFiltered(commandString, { cwd = process.cwd(), maxLines = 55, stateDir,
+  recordTelemetry = true, budget = DEFAULT_LOG_BUDGET, privateMode = false } = {}) {
+  checkBudget(budget);
+  if (!commandString || !commandString.trim()) throw new Error('ats run requires a command to execute');
   const proc = spawnSync(commandString, {
-    cwd,
-    shell: true,
-    encoding: 'utf8',
-    maxBuffer: 32 * 1024 * 1024,
-    env: { ...process.env, FORCE_COLOR: '0', NO_COLOR: '1', CI: '1' },
+    cwd, shell: true, encoding: 'utf8', maxBuffer: 32 * 1024 * 1024,
+    env: { ...process.env, NO_COLOR: '1', CI: '1' },
   });
-
   if (proc.error) throw proc.error;
   const exitCode = typeof proc.status === 'number' ? proc.status : 1;
   const rawCombined = [proc.stdout || '', proc.stderr || ''].filter(Boolean).join('\n');
-  const compressed = compressCommandOutput(rawCombined, { exitCode, maxLines });
-
-  let finalOutput = compressed.text;
-  if (compressed.wasTruncated || compressed.rawLineCount > maxLines) {
-    const meta = saveToVault({
-      command: commandString,
-      rawOutput: rawCombined,
-      exitCode,
-      stateDir,
-    });
-    finalOutput += vaultNotice(meta);
-  }
-
-  if (recordTelemetry) {
-    recordSavings({ cmd: 'run', rawText: rawCombined, outText: finalOutput, stateDir });
-  }
-
-  return {
-    exitCode,
-    output: finalOutput,
-    rawLineCount: compressed.rawLineCount,
-  };
+  const result = filterStream(rawCombined, { command: commandString, exitCode, maxLines, budget,
+    stateDir, recordTelemetry, privateMode, vaultOnTruncate: true, source: 'run' });
+  return { exitCode, output: result.text, rawLineCount: result.rawLineCount };
 }
 
 export function parseAndCompactDiff(rawDiff, { maxHunkLinesPerFile = 60 } = {}) {
@@ -183,15 +207,19 @@ export function parseAndCompactDiff(rawDiff, { maxHunkLinesPerFile = 60 } = {}) 
 }
 
 export function compactGitDiff(gitArgs = [], { cwd = process.cwd(), stateDir, recordTelemetry = true } = {}) {
-  const proc = spawnSync('git', ['diff', '--no-color', ...gitArgs], {
+  // The MCP diff tool is for inspection. Reject flags that write files or launch helpers.
+  for (const arg of gitArgs) {
+    if (arg === '--') break;
+    if (/^--(?:out|ext|textc|no-index|exec|open-files)/i.test(arg)) throw new Error('Unsupported git diff option: ' + arg);
+  }
+  const proc = spawnSync('git', ['diff', '--no-color', '--no-ext-diff', '--no-textconv', ...gitArgs], {
     cwd,
     encoding: 'utf8',
     maxBuffer: 32 * 1024 * 1024,
   });
 
-  if (proc.status !== 0 && proc.stderr) {
-    return `[ats diff] git error: ${proc.stderr.trim()}`;
-  }
+  if (proc.error) throw proc.error;
+  if (proc.status !== 0) throw new Error('[ats diff] git error: ' + (proc.stderr?.trim() || 'exit ' + proc.status));
 
   const raw = proc.stdout || '';
   const compact = parseAndCompactDiff(raw);
@@ -207,15 +235,19 @@ export function compactGitDiff(gitArgs = [], { cwd = process.cwd(), stateDir, re
  * This is the hook-free path: it works with any agent and any shell, because it
  * only needs a pipe — `npm test 2>&1 | ats filter`.
  */
-export function filterStream(rawInput, { maxLines = 45, exitCode = 0, recordTelemetry = true, vaultOnTruncate = false, command = 'stdin', stateDir } = {}) {
-  const compressed = compressCommandOutput(rawInput, { exitCode, maxLines });
-  let text = compressed.text;
-  if (vaultOnTruncate && (compressed.wasTruncated || compressed.rawLineCount > maxLines)) {
-    const meta = saveToVault({ command, rawOutput: rawInput, exitCode, stateDir });
-    text += vaultNotice(meta);
+export function filterStream(rawInput, { maxLines = 45, exitCode = 0, recordTelemetry = true,
+  vaultOnTruncate = false, command = 'stdin', stateDir, budget = DEFAULT_LOG_BUDGET,
+  privateMode = false, source = 'filter' } = {}) {
+  checkBudget(budget);
+  const noStore = privateMode || process.env.APEX_TOKEN_SHIELD_PRIVATE === '1';
+  const limit = Math.min(500, Math.max(1, Math.floor(Number(maxLines) || 45)));
+  const compressed = compressCommandOutput(rawInput, { exitCode, maxLines: limit });
+  const wasTruncated = compressed.wasTruncated || estimateTokens(compressed.text + '\n') > budget;
+  let notice = '';
+  if (!noStore && vaultOnTruncate && (wasTruncated || compressed.rawLineCount > limit)) {
+    notice = vaultNotice(saveToVault({ command, rawOutput: rawInput, exitCode, stateDir }));
   }
-  if (recordTelemetry) {
-    recordSavings({ cmd: 'filter', rawText: rawInput, outText: text, stateDir });
-  }
-  return { ...compressed, text };
+  const text = fitLog(compressed.text, budget, exitCode, notice);
+  if (recordTelemetry && !noStore) recordSavings({ cmd: source, rawText: rawInput, outText: text, stateDir });
+  return { ...compressed, text, wasTruncated, outLineCount: text ? text.split('\n').length : 0 };
 }

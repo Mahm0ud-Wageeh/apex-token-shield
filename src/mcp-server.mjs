@@ -37,7 +37,7 @@ export const MCP_TOOLS = [
   },
   {
     name: 'ats_pack',
-    description: 'Read prioritized file#symbol or file#start:end targets across files under one estimated token budget. Exact names only. Numbered omissions refer to input order.',
+    description: 'Read prioritized file#symbol, file#start:end or file#~literal (unique matching line ±2) across files under one estimated token budget. Numbered omissions refer to input order.',
     inputSchema: {
       type: 'object',
       properties: {
@@ -93,7 +93,9 @@ export const MCP_TOOLS = [
       type: 'object',
       properties: {
         text: { type: 'string', description: 'Raw command or log output to compress' },
-        maxLines: { type: 'number', description: 'Max summary lines before vault notice (default 45)' },
+        maxLines: { type: 'number', description: 'Max summary lines before vault notice (default 45, cap 500)' },
+        budget: { type: 'integer', minimum: 128, maximum: 32000, default: 1600 },
+        private: { type: 'boolean', description: 'Skip vault and ledger writes for this log' },
       },
       required: ['text'],
     },
@@ -205,7 +207,9 @@ export function executeMcpTool(name, args = {}) {
     case 'ats_filter': {
       if (typeof args.text !== 'string') throw new Error('ats_filter requires string "text"');
       const maxLines = typeof args.maxLines === 'number' ? args.maxLines : 45;
-      return filterStream(args.text, { maxLines, vaultOnTruncate: true, command: 'mcp:ats_filter' }).text;
+      if (args.private !== undefined && typeof args.private !== 'boolean') throw new Error('private must be boolean');
+      return filterStream(args.text, { maxLines, budget: args.budget, privateMode: args.private,
+        vaultOnTruncate: true, command: 'mcp:ats_filter' }).text;
     }
     case 'ats_vault': {
       const action = args.action || 'info';
@@ -245,8 +249,12 @@ export function handleMcpMessage(msg) {
   const { id, method, params = {} } = msg;
   const isNotification = id === undefined || id === null;
 
-  if (method === 'notifications/initialized' || method === 'notifications/cancelled') {
+  if (isNotification || method === 'notifications/initialized' || method === 'notifications/cancelled') {
     return null;
+  }
+
+  if (!params || typeof params !== 'object' || Array.isArray(params)) {
+    return { jsonrpc: '2.0', id, error: { code: -32602, message: 'Invalid params' } };
   }
 
   if (method === 'initialize') {
@@ -292,7 +300,7 @@ export function handleMcpMessage(msg) {
     }
   }
 
-  if (isNotification) return null;
+
 
   return {
     jsonrpc: '2.0',

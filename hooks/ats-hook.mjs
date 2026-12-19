@@ -20,13 +20,14 @@ const NOISY_RUN_PATTERNS = [
   /^(?:pytest|python\s+-m\s+pytest|python\s+-m\s+unittest|cargo\s+(?:test|build|clippy|check)|go\s+test|phpunit|php\s+artisan\s+test|composer\s+test)\b/i,
 ];
 
-const SHELL_COMPOUND_REGEX = /[|&;<>`\n]|\$\(/;
+// Requoting shell syntax can alter arguments, expansion or control flow.
+const SIMPLE_COMMAND = /^[a-zA-Z0-9_./:@=,+ -]+$/;
 
 export function suggestShellRewrite(command) {
   const trimmed = String(command || '').trim();
   if (!trimmed) return null;
   if (/^(?:ats\b|node\s+["']?.*ats\.mjs\b)/i.test(trimmed)) return null;
-  if (SHELL_COMPOUND_REGEX.test(trimmed)) return null;
+  if (!SIMPLE_COMMAND.test(trimmed)) return null;
 
   if (/^git\s+diff(?:\s+.*)?$/i.test(trimmed)) {
     const rest = trimmed.replace(/^git\s+diff\s*/i, '').trim();
@@ -35,8 +36,7 @@ export function suggestShellRewrite(command) {
 
   for (const re of NOISY_RUN_PATTERNS) {
     if (re.test(trimmed)) {
-      const escaped = trimmed.replace(/"/g, '\\"');
-      return `ats run "${escaped}"`;
+      return 'ats run "' + trimmed + '"';
     }
   }
 
@@ -69,11 +69,20 @@ export function evaluateHookPayload(payload, { rewrite = false } = {}) {
     if (!hasWindow && fs.existsSync(targetPath)) {
       try {
         const stat = fs.statSync(targetPath);
-        if (stat.isFile() && stat.size > 6000) {
-          const lineCount = fs.readFileSync(targetPath, 'utf8').split(/\r?\n/).length;
-          if (lineCount > 150) {
+        if (stat.isFile() && stat.size > 150) {
+          const fd = fs.openSync(targetPath, 'r');
+          const probe = Buffer.alloc(Math.min(65536, stat.size));
+          let length;
+          try { length = fs.readSync(fd, probe, 0, probe.length, 0); }
+          finally { fs.closeSync(fd); }
+          const bytes = probe.subarray(0, length);
+          if (bytes.includes(0)) return null;
+          let lines = 1;
+          for (const byte of bytes) if (byte === 10 && ++lines > 150) break;
+          if (lines > 150 || length < stat.size) {
+            const reason = lines > 150 ? '>150L' : 'large file';
             return {
-              systemMessage: `[Apex Token Shield] "${targetPath}" has ${lineCount} lines (>150L). Prefer a bounded line range or "ats ctx" / MCP ats_ctx in 1 call.`,
+              systemMessage: '[Apex Token Shield] ' + reason + '. Prefer a bounded line range or ats ctx / MCP ats_ctx.',
             };
           }
         }
@@ -92,7 +101,6 @@ export function evaluateHookPayload(payload, { rewrite = false } = {}) {
         return {
           hookSpecificOutput: {
             hookEventName: 'PreToolUse',
-            permissionDecision: 'allow',
             updatedInput: { ...toolInput, command: rewritten },
           },
           systemMessage: `[Apex Token Shield] Rewrote noisy command -> ${rewritten}`,

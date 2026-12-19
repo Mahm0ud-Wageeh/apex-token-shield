@@ -123,14 +123,15 @@ export function generateRepoMap(targetDir = '.', { maxLines = 58, writeToFile = 
 
   let mapPath = path.join(rootDir, '.agents', 'apex-map.md');
   const gitInfoDir = path.join(rootDir, '.git', 'info');
-  if (fs.existsSync(path.join(rootDir, '.git'))) {
-    fs.mkdirSync(gitInfoDir, { recursive: true });
+  if (fs.statSync(path.join(rootDir, '.git'), { throwIfNoEntry: false })?.isDirectory()) {
+    if (writeToFile) fs.mkdirSync(gitInfoDir, { recursive: true });
     mapPath = path.join(gitInfoDir, 'apex-map.md');
   } else if (writeToFile) {
     fs.mkdirSync(path.dirname(mapPath), { recursive: true });
   }
 
   if (writeToFile) {
+    if (fs.lstatSync(mapPath, { throwIfNoEntry: false })?.isSymbolicLink()) throw new Error('Refusing to overwrite a linked repository map');
     fs.writeFileSync(mapPath, content, 'utf8');
   }
 

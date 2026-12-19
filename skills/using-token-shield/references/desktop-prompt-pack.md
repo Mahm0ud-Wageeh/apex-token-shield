@@ -34,7 +34,7 @@ Use absolute source paths when the server starts outside your project. Check the
 | Find callers | `ats_search` `{"pattern":"estimateTokens","dir":"src","max":6}` |
 | Review staged edits | `ats_diff` `{"args":["--staged"]}` |
 | Orient without saving | `ats_map` `{"write":false}` |
-| Summarize supplied output | `ats_filter` `{"text":"FAIL checkout","maxLines":12}` |
+| Summarize supplied output | `ats_filter` `{"text":"FAIL checkout","maxLines":12,"budget":400,"private":true}` |
 | Check latest saved log | `ats_vault` `{"action":"info"}` |
 | Draft a handoff | `ats_handoff` `{"note":"Verify checkout","write":false}` |
 | Model a read | `ats_cost` `{"path":"src/tokens.mjs","symbol":"estimateTokens"}` |

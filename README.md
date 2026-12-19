@@ -13,6 +13,14 @@ Local CLI · 9 MCP tools · [Agent skill](./skills/using-token-shield/SKILL.md) 
 
 ## Quick start
 
+Try the CLI in a Node.js project without modifying agent settings. The example reads the start of your local package manifest and finds the line containing a unique field.
+
+```sh
+npx --yes --package=apex-token-shield ats pack "package.json#1:3" "package.json#~scripts" --budget 300
+```
+
+If the literal occurs on several lines, Apex reports an ambiguous anchor. Use a longer literal or a range. The literal is case sensitive and includes up to two lines on each side. A block already covered by a prior result points back to it.
+
 Try this from the repository root with Node.js 18+. No install or API key required.
 
 ```sh
@@ -49,7 +57,9 @@ ats doctor
 
 Agent names include `codex`, `claude`, `antigravity`, `opencode`, `universal` and `copilot`. Copilot gets rules only. For a project install, run `node .agents/apex-token-shield/bin/ats.mjs help` from the project root.
 
-Global options `--with-mcp` and `--with-hooks` apply to supported clients detected on the machine, even when `--agent` selects one. Preview them with `--dry-run`. Hooks can rewrite simple Claude Code commands and provide Codex reminders. Project-only installs skip these options.
+`--agent` limits optional `--with-mcp` and `--with-hooks` integrations to the selected clients. Use `--all` for all detected integrations. Project-only installs skip both. Preview with `--dry-run`. Check any **Skipped** paths before restarting a client. Existing incompatible JSON and independently configured servers are left alone.
+
+Hooks are optional. Claude Code can rewrite simple commands, subject to its permission checks. Codex receives reminders. Shell expressions and pipelines stay untouched. For a project uninstall use `npx -y apex-token-shield --uninstall --project .`. Global removal uses `--uninstall` alone. Backups, runtime data and edited skill files may remain.
 
 ## Use the skill
 
@@ -85,6 +95,10 @@ ats vault grep "AssertionError" 5
 
 `run` executes the command with CI enabled and preserves its exit code. Warnings and repeated passes can be collapsed. Check the vault notice and match the command and timestamp before querying a previous run. A pipe into `ats filter` can mask the original exit code.
 
+For a large build, use `ats run "npm test" --private --budget 400`. In MCP, pass `{"text":"FAIL checkout","budget":400,"private":true}` to `ats_filter`. The budget includes notices and defaults to 1,600 estimated tokens. Both routes accept 128–32,000. Long lines can be shortened around a failure.
+
+**Privacy.** Private mode skips Apex ledger and vault writes for that log. Set `APEX_TOKEN_SHIELD_PRIVATE=1` to skip usage recording across commands and omit prior vault data from handoffs. Output still reaches your client. This does not redact secrets, isolate the child process or prevent explicit file writes.
+
 **Local data.** The ledger stores estimates. `run` and MCP `ats_filter` may save raw output on truncation under `~/.apex-token-shield/vault`, with up to five history logs plus the latest copy. CLI `ats filter` skips the vault. Avoid sensitive logs and review handoffs before sharing. Set `APEX_TOKEN_SHIELD_HOME` to isolate runtime state, including in project installs.
 
 ## MCP
@@ -114,6 +128,7 @@ This sample used Node.js 24 on Windows. Results vary with source changes and lin
 
 ```sh
 npm test
+npm run smoke:package
 npm run benchmark
 ```
 

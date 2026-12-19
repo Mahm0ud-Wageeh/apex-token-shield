@@ -13,6 +13,21 @@ function resolveSpan(file, target) {
     return [start, end];
   }
 
+  // A precise anchor works for configuration, translations and unsupported languages.
+  if (target.startsWith('~')) {
+    const needle = target.slice(1);
+    if (!needle.trim()) return 'empty anchor';
+    let found = -1;
+    for (let i = 0; i < file.lines.length; i++) {
+      if (!file.lines[i].includes(needle)) continue;
+      if (found !== -1) return 'ambiguous anchor';
+      found = i;
+    }
+    if (found === -1) return 'anchor not found';
+    return [Math.max(1, found - 1), Math.min(file.lines.length, found + 3)];
+  }
+
+  file.symbols ??= parseFileSymbols(file.content, file.path).symbols;
   const matches = file.symbols.filter(s => s.name === target);
   if (!matches.length) return 'symbol not found';
   if (matches.length > 1) return 'ambiguous symbol';
@@ -48,7 +63,7 @@ export function contextPack(refs, { budget = 1200, recordTelemetry = true, state
       } catch {
         return { note: id + ' unreadable' };
       }
-      files.set(resolved, { content, ...parseFileSymbols(content, resolved) });
+      files.set(resolved, { content, path: resolved, lines: content.split(/\r?\n/) });
     }
     const file = files.get(resolved);
     const span = resolveSpan(file, ref.slice(split + 1));
@@ -62,10 +77,17 @@ export function contextPack(refs, { budget = 1200, recordTelemetry = true, state
 
   const output = rows.map(r => r.note);
   const included = new Set();
+  const admitted = [];
   const fits = () => estimateTokens(output.join('\n') + '\n') <= budget;
   for (const [i, row] of rows.entries()) {
     if (!row.file) continue;
     const { id, file, name, start, end } = row;
+    const parent = admitted.find(b => b.file === file && b.start <= start && b.end >= end);
+    if (parent) {
+      output[i] = id + ' in ' + parent.id + ' L' + start + '-' + end;
+      if (!fits()) output[i] = id + ' in ' + parent.id;
+      continue;
+    }
     const header = id + ' ' + name + ' L' + start + '-' + end;
     const lines = [header];
     // Even ASCII needs at least one estimated token per 4.2 characters.
@@ -77,7 +99,7 @@ export function contextPack(refs, { budget = 1200, recordTelemetry = true, state
     }
     if (chars > budget * 5) continue;
     output[i] = lines.join('\n');
-    if (fits()) included.add(file);
+    if (fits()) { included.add(file); admitted.push(row); }
     else output[i] = row.note;
   }
   // Where space permits, add coordinates to help narrow the next request.

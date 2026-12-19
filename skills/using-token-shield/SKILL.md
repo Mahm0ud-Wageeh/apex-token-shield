@@ -9,7 +9,7 @@ description: Use when reducing token or context use in coding agents, fitting mu
 
 ## Pick the smallest sufficient read
 
-Choose one route available in this session. Respect the project's CLI binding. Batch independent reads.
+Choose one route available in this session. Respect the project's CLI binding. Batch independent reads. If Apex is unavailable or the client has an older tool list, use native reads. Never install tools, edit client settings or enable hooks just to follow this skill.
 
 | Need | CLI | MCP |
 |---|---|---|
@@ -19,8 +19,8 @@ Choose one route available in this session. Respect the project's CLI binding. B
 | Review tracked changes | `ats diff` or `ats diff --staged` | `ats_diff` |
 
 - Prefer native line ranges or symbol tools when sufficient. Avoid whole files over 150 lines and outline-then-slice. Without tools, request only missing excerpts. [Chat setup](references/desktop-prompt-pack.md).
-- Put decisive evidence first. Check returned paths, names and boundaries. `pack` numbers omissions by input order. Narrow an omitted target to the relevant range. A search limit, ambiguous match or suppressed hunk leaves coverage open.
-- For noisy tests use `ats run "npm test"` when raw log storage is appropriate. Check exit status. Only query the latest vault after matching its command and time. After two identical failures, change the hypothesis before retrying. [Log recovery and CLI examples](references/cli-playbook.md).
+- Use `file#~literal` for a unique matching line plus two lines each side in an unfamiliar format. Put decisive evidence first. Check returned paths, names and boundaries. `pack` numbers omissions by input order. Narrow an omitted target to the relevant range. A search limit, ambiguous match or suppressed hunk leaves coverage open.
+- For noisy tests prefer `ats run "npm test" --private --budget 500` or MCP `ats_filter` with `private:true`. The client still sees the result. Omit secrets. Only enable vault recovery when appropriate. Check exit status. Only query the latest vault after matching its command and time. After two identical failures, change the hypothesis before retrying. [Log recovery and CLI examples](references/cli-playbook.md).
 
 ## Preserve correctness
 

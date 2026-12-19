@@ -11,10 +11,12 @@ test('Always-on kernel stays under 70 tokens even after binary path interpolatio
   const tokens = estimateTokens(rendered);
   assert.ok(tokens <= 70, `Kernel exceeded the 70-token budget: got ${tokens} tokens`);
   const local = kernelRaw().replaceAll('{{ATS_CMD}}', 'node ".agents/apex-token-shield/bin/ats.mjs"');
-  assert.ok(estimateTokens(local) <= 70, 'Project-relative CLI binding exceeds the budget');
+  for (const eol of ['\n', '\r\n']) {
+    assert.ok(estimateTokens(local.replace(/\r?\n/g, eol)) <= 70, 'Project-relative CLI binding exceeds the budget');
+  }
   for (const template of ['.clinerules', '.windsurfrules', 'copilot-instructions.md', 'cursor-apex-shield.mdc']) {
     const standalone = fs.readFileSync(path.resolve('templates', template), 'utf8');
-    assert.ok(standalone.trim().endsWith(rendered.trim()), template + ' diverges from the installed kernel');
+    assert.ok(standalone.trim().replaceAll('\r\n', '\n').endsWith(rendered.trim().replaceAll('\r\n', '\n')), template + ' diverges from the installed kernel');
   }
   assert.match(rendered, /ctx/);
   assert.match(rendered, /\[eco\]/);

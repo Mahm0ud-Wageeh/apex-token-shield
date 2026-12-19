@@ -32,7 +32,7 @@ Explicit Scope Flags:
   --workspace <folder>         Add project-folder rules alongside --all or --agent
 
 Optional Integrations:
-  --with-mcp                   Register zero-dependency MCP server (\`ats mcp\`) in detected desktop apps
+  --with-mcp                   Register the MCP server for selected or detected clients
                                (Claude Desktop, Cursor, Windsurf, Antigravity, Codex)
   --with-hooks                 Register Claude Code rewrites and Codex reminders
 
@@ -146,7 +146,17 @@ async function main() {
     return;
   }
 
+  for (const flag of ['--agent', '--workspace', '--project']) {
+    if (args.includes(flag) && !parseFlagValue(args, flag)?.trim()) throw new Error(flag + ' requires a value');
+  }
+  if (['--all', '--agent', '--project'].filter(flag => args.includes(flag)).length > 1 ||
+      (args.includes('--project') && args.includes('--workspace'))) {
+    throw new Error('Choose one installation scope. No changes made.');
+  }
   if (args.includes('--uninstall')) {
+    if (args.some(a => a !== '--uninstall' && a !== '--project' && a !== parseFlagValue(args, '--project'))) {
+      throw new Error('Use --uninstall alone or --uninstall --project <folder>. No changes made.');
+    }
     const projectDir = parseFlagValue(args, '--project');
     const res = uninstallApexShield({ homeDir, projectDir });
     process.stdout.write(`[Apex Token Shield] Uninstalled cleanly (${res.removed.length} target(s) cleaned).\n`);
@@ -205,7 +215,7 @@ async function main() {
   });
 
   process.stdout.write(
-    `=== Apex Token Shield ${dryRun ? 'Preview (DRY RUN)' : 'Installed Successfully'} [scope=${res.scope}] ===\n`
+    `=== Apex Token Shield ${dryRun ? 'Preview (DRY RUN)' : res.skipped?.length ? 'Installed with skipped integrations' : 'Installed Successfully'} [scope=${res.scope}] ===\n`
   );
   process.stdout.write(`Engine Home : ${res.stateDir}\n`);
   process.stdout.write(`CLI Binding : ${res.atsCommand}${res.scope === 'project' ? ' (from project root)' : dryRun ? ' (preview)' : res.atsOnPath ? ' (on PATH)' : ' (absolute, ats not on PATH)'}\n`);
@@ -220,6 +230,9 @@ async function main() {
     process.stdout.write(`  + [${t.agent}] (${t.type}) -> ${t.path}\n`);
   }
 
+  for (const item of res.skipped || []) {
+    process.stderr.write('  Skipped ' + item.agent + ' (' + item.reason + '): ' + item.path + '\n');
+  }
   if (!dryRun) {
     process.stdout.write('\n');
     const audit = auditEnvironment({

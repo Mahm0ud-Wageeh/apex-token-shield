@@ -113,7 +113,7 @@ export function generateHandoff({
     lines.push('Git: not a git repository');
   }
 
-  const vault = readLatestVaultSignal(stateDir);
+  const vault = process.env.APEX_TOKEN_SHIELD_PRIVATE === '1' ? null : readLatestVaultSignal(stateDir);
   if (vault) {
     lines.push(`Last vaulted run: \`${vault.command}\` (exit=${vault.exitCode}, ${vault.totalLines}L)`);
     for (const hl of vault.hitLines) {
@@ -127,7 +127,7 @@ export function generateHandoff({
   const tokens = estimateTokens(content);
   let handoffPath = null;
 
-  if (writeToFile && fs.existsSync(path.join(root, '.git'))) {
+  if (writeToFile && fs.statSync(path.join(root, '.git'), { throwIfNoEntry: false })?.isDirectory()) {
     const infoDir = path.join(root, '.git', 'info');
     fs.mkdirSync(infoDir, { recursive: true });
     handoffPath = path.join(infoDir, 'apex-handoff.md');

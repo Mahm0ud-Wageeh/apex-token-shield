@@ -23,14 +23,15 @@ Read
   ats ctx <file> [sym1,sym2|s:e]      ONE call: exact block(s) + index (code, JSON, YAML, SQL, CSS, Vue/HTML)
   ats ctx <file>                      ONE call: structural digest (symbols + line ranges)
   ats ctx <dir>                       Structural digest of a directory
-  ats pack <file#target>... [--budget N]  Prioritized symbols or ranges, 1200 estimated tokens total
+  ats pack <file#target>... [--budget N]  Symbol, 1:9 or ~literal (unique line ±2), 1200 estimated tokens total
   ats outline <file|dir>              Symbol skeleton (kept for compatibility)
   ats slice <file> <symbol|start:end> One block (kept for compatibility; prefer ctx)
   ats search <pattern> [dir]          Symbol-annotated search, skips build dirs and lockfiles
 
 Run and diff
-  ats run <command...>                Run a command, collapse noise, vault on truncation
-  ats filter                          Same compressor over stdin: cmd 2>&1 | ats filter
+  ats run "command" [--private]       Preserve exit code, vault on truncation unless private
+  ats filter [--private]              Compress stdin without a vault
+  run/filter: --budget 128..32000 (default 1600), --max-lines N, --private skips ledger and vault
   ats vault <info|grep|tail|head> [x] Query the latest vaulted log (no re-run)
   ats diff [git-diff-args...]         Diff with lockfile/generated hunks suppressed
 
@@ -66,6 +67,11 @@ function stripFlags(args, flagsWithValues = [], booleanFlags = []) {
     clean.push(args[i]);
   }
   return clean;
+}
+
+function logOptions(args, maxLines) {
+  const budget = Number(flagValue(args, '--budget', args.includes('--budget') ? NaN : 1600));
+  return { budget, maxLines, privateMode: args.includes('--private') };
 }
 
 function readStdin() {
@@ -167,11 +173,14 @@ async function main() {
       }
 
       case 'run': {
-        const maxLines = Number(flagValue(rest, '--max-lines', 45));
-        const cmdString = stripFlags(rest, ['--max-lines']).join(' ');
-        const res = runFiltered(cmdString, { maxLines });
+        const split = rest.indexOf('--');
+        const options = split < 0 ? rest : rest.slice(0, split);
+        const maxLines = Number(flagValue(options, '--max-lines', 45));
+        const command = split < 0 ? stripFlags(rest, ['--max-lines', '--budget'], ['--private']) : rest.slice(split + 1);
+        const res = runFiltered(command.join(' '), logOptions(options, maxLines));
         if (res.output) process.stdout.write(res.output + '\n');
-        process.exit(res.exitCode);
+        process.exitCode = res.exitCode;
+        break;
         break;
       }
 
@@ -182,7 +191,7 @@ async function main() {
           process.stderr.write('[ats filter] No stdin received. Pipe a command into it: npm test 2>&1 | ats filter\n');
           process.exit(2);
         }
-        const res = filterStream(input, { maxLines });
+        const res = filterStream(input, logOptions(rest, maxLines));
         process.stdout.write(res.text + '\n');
         break;
       }

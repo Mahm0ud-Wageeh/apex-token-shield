@@ -1,6 +1,6 @@
 {
   "name": "apex-token-shield",
-  "version": "1.0.3",
+  "version": "1.1.0",
   "description": "Zero-dependency token shield for AI coding agents and desktop apps: built-in MCP server, one-call surgical reads, filtered shell output, multi-model playbook, and honest billed-context math.",
   "type": "module",
   "license": "MIT",
@@ -35,6 +35,7 @@
   ],
   "scripts": {
     "test": "node --test",
+    "smoke:package": "node tests/package-smoke.mjs",
     "benchmark": "node ./benchmarks/run-benchmark.mjs",
     "benchmark:api": "node ./benchmarks/real-api-proof.mjs",
     "doctor": "node ./bin/ats.mjs doctor",

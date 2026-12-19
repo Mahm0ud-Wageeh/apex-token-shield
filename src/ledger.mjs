@@ -52,10 +52,10 @@ export function resetLedger(stateDir) {
   return fresh;
 }
 
-export function recordSavings({ cmd, rawText = '', outText = '', stateDir }) {
-  const rawTokens = estimateTokens(rawText);
+export function recordSavings({ cmd, rawText = '', rawTokens = estimateTokens(rawText), outText = '', stateDir }) {
   const outTokens = estimateTokens(outText);
   const savedTokens = rawTokens - outTokens;
+  if (process.env.APEX_TOKEN_SHIELD_PRIVATE === '1') return { rawTokens, outTokens, savedTokens };
 
   try {
     const dir = resolveStateDir(stateDir);
@@ -100,6 +100,7 @@ export function recordSavings({ cmd, rawText = '', outText = '', stateDir }) {
 }
 
 export function saveToVault({ command, rawOutput, exitCode = 0, stateDir }) {
+  if (process.env.APEX_TOKEN_SHIELD_PRIVATE === '1') return { vaulted: false };
   const normalized = String(rawOutput ?? '').replace(/\r\n/g, '\n');
   const lines = normalized.length === 0 ? [] : normalized.split('\n');
   const meta = {
@@ -114,7 +115,7 @@ export function saveToVault({ command, rawOutput, exitCode = 0, stateDir }) {
 
   try {
     const vaultDir = getVaultDir(stateDir);
-    fs.mkdirSync(vaultDir, { recursive: true });
+    fs.mkdirSync(vaultDir, { recursive: true, mode: 0o700 });
     fs.writeFileSync(path.join(vaultDir, 'latest.log'), normalized, 'utf8');
     fs.writeFileSync(path.join(vaultDir, 'latest.meta.json'), JSON.stringify(meta, null, 2), 'utf8');
 
@@ -149,7 +150,9 @@ export function queryVault({ action = 'info', pattern = '', count = 30, stateDir
     return '[Vault] Empty — no command output stored yet.';
   }
 
-  const meta = JSON.parse(fs.readFileSync(metaPath, 'utf8'));
+  let meta;
+  try { meta = JSON.parse(fs.readFileSync(metaPath, 'utf8')); }
+  catch { return '[Vault] Unreadable metadata. Verify the latest run before using it.'; }
   if (action === 'info') {
     return `[Vault] cmd="${meta.command}" | exit=${meta.exitCode} | lines=${meta.totalLines} | tokens~${meta.totalTokens} | ts=${meta.ts}`;
   }
