@@ -4,6 +4,29 @@ import { checkUnreadableBinaryOrHuge, parseFileSymbols } from './code-intel.mjs'
 import { estimateTokens } from './tokens.mjs';
 import { recordSavings } from './ledger.mjs';
 
+// JSON Pointer segments use ~1 for slash and ~0 for tilde.
+function jsonValue(file, target, id) {
+  try {
+    if (!Object.hasOwn(file, 'json')) file.json = JSON.parse(file.content.replace(/^\uFEFF/, ''));
+    let value = file.json;
+    for (const segment of target.slice(1).split('/')) {
+      const key = segment.replace(/~1/g, '/').replace(/~0/g, '~');
+      if (/~(?![01])/.test(segment) || !value || typeof value !== 'object' ||
+          (Array.isArray(value) && !/^(0|[1-9]\d*)$/.test(key)) || !Object.hasOwn(value, key)) {
+        return { note: id + ' invalid or missing JSON pointer' };
+      }
+      value = value[key];
+    }
+    if ((value !== null && typeof value === 'object') ||
+        (typeof value === 'number' && !Number.isSafeInteger(value))) {
+      return { note: id + ' expected JSON string, safe integer, boolean or null' };
+    }
+    return { id, file, value: JSON.stringify(value), note: id + ' over budget' };
+  } catch {
+    return { note: id + ' invalid JSON' };
+  }
+}
+
 function resolveSpan(file, target) {
   const range = /^(\d+):(\d+)$/.exec(target);
   if (range) {
@@ -36,7 +59,7 @@ function resolveSpan(file, target) {
 
 // Reserve space for every omission before admitting blocks, in request order.
 // Never return a partial function that looks complete. IDs are 1-based input positions.
-export function contextPack(refs, { budget = 1200, recordTelemetry = true, stateDir } = {}) {
+export function contextPack(refs, { budget = 1200, compact = false, recordTelemetry = true, stateDir } = {}) {
   if (!Array.isArray(refs) || refs.length < 1 || refs.length > 12) {
     throw new Error('ats pack requires 1–12 file#symbol or file#start:end targets');
   }
@@ -66,7 +89,9 @@ export function contextPack(refs, { budget = 1200, recordTelemetry = true, state
       files.set(resolved, { content, path: resolved, lines: content.split(/\r?\n/) });
     }
     const file = files.get(resolved);
-    const span = resolveSpan(file, ref.slice(split + 1));
+    const target = ref.slice(split + 1);
+    if (target.startsWith('/')) return jsonValue(file, target, id);
+    const span = resolveSpan(file, target);
     if (typeof span === 'string') return { note: id + ' ' + span };
     const [start, end] = span;
     const key = JSON.stringify([resolved, start, end]);
@@ -82,6 +107,12 @@ export function contextPack(refs, { budget = 1200, recordTelemetry = true, state
   for (const [i, row] of rows.entries()) {
     if (!row.file) continue;
     const { id, file, name, start, end } = row;
+    if (row.value !== undefined) {
+      output[i] = id + ' ' + row.value;
+      if (fits()) included.add(file);
+      else output[i] = row.note;
+      continue;
+    }
     const parent = admitted.find(b => b.file === file && b.start <= start && b.end >= end);
     if (parent) {
       output[i] = id + ' in ' + parent.id + ' L' + start + '-' + end;
@@ -93,7 +124,7 @@ export function contextPack(refs, { budget = 1200, recordTelemetry = true, state
     // Even ASCII needs at least one estimated token per 4.2 characters.
     let chars = header.length;
     for (let n = start; n <= end && chars <= budget * 5; n++) {
-      const line = 'L' + n + ': ' + file.lines[n - 1];
+      const line = compact ? file.lines[n - 1] : 'L' + n + ': ' + file.lines[n - 1];
       lines.push(line);
       chars += line.length + 1;
     }
@@ -104,7 +135,7 @@ export function contextPack(refs, { budget = 1200, recordTelemetry = true, state
   }
   // Where space permits, add coordinates to help narrow the next request.
   for (const [i, row] of rows.entries()) {
-    if (!row.file || output[i] !== row.note) continue;
+    if (!row.file || row.value !== undefined || output[i] !== row.note) continue;
     output[i] += ' L' + row.start + '-' + row.end;
     if (!fits()) output[i] = row.note;
   }

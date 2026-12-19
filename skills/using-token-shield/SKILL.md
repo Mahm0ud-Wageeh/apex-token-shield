@@ -15,12 +15,12 @@ Choose one route available in this session. Respect the project's CLI binding. B
 |---|---|---|
 | Known symbol or lines | `ats ctx FILE "fn,30:38" --pad 0` | `ats_ctx` with `path,target,pad` |
 | Several known targets under one budget | `ats pack "a.ts#fn" "b.ts#8:14" --budget 800` | `ats_pack` with `refs,budget` |
-| Unknown location | `ats search "term" src --max 8` | `ats_search` |
+| Unknown location | `ats search "term" src --locations --max 8` | `ats_search` |
 | Review tracked changes | `ats diff` or `ats diff --staged` | `ats_diff` |
 
 - Prefer native line ranges or symbol tools when sufficient. Avoid whole files over 150 lines and outline-then-slice. Without tools, request only missing excerpts. [Chat setup](references/desktop-prompt-pack.md).
-- Use `file#~literal` for a unique matching line plus two lines each side in an unfamiliar format. Put decisive evidence first. Check returned paths, names and boundaries. `pack` numbers omissions by input order. Narrow an omitted target to the relevant range. A search limit, ambiguous match or suppressed hunk leaves coverage open.
-- For noisy tests prefer `ats run "npm test" --private --budget 500` or MCP `ats_filter` with `private:true`. The client still sees the result. Omit secrets. Only enable vault recovery when appropriate. Check exit status. Only query the latest vault after matching its command and time. After two identical failures, change the hypothesis before retrying. [Log recovery and CLI examples](references/cli-playbook.md).
+- Use `file#/json/pointer` for one JSON scalar, or `file#~literal` for a unique matching line plus two lines each side in an unfamiliar format. Put decisive evidence first. Check returned paths, names and boundaries. `pack` numbers omissions by input order. Narrow an omitted target to the relevant range. A search limit, ambiguous match or suppressed hunk leaves coverage open.
+- For noisy tests prefer `ats run "npm test" --private --signals --budget 500` or MCP `ats_filter` with `private:true`. The client still sees the result. Omit secrets. Only enable vault recovery when appropriate. Check exit status. Only query the latest vault after matching its command and time. After two identical failures, change the hypothesis before retrying. [Log recovery and CLI examples](references/cli-playbook.md).
 
 ## Preserve correctness
 

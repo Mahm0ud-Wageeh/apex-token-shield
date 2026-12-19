@@ -746,7 +746,7 @@ export function sliceFile(filePath, query, { pad = 2, recordTelemetry = true, st
   return output;
 }
 
-export function searchCode(pattern, targetPath = '.', { maxMatches = 40, recordTelemetry = true, stateDir } = {}) {
+export function searchCode(pattern, targetPath = '.', { maxMatches = 40, locations = false, recordTelemetry = true, stateDir } = {}) {
   if (!pattern) throw new Error('search requires a pattern');
   const resolved = path.resolve(targetPath);
   if (!Number.isInteger(maxMatches) || maxMatches < 1) throw new Error('max must be a positive integer');
@@ -779,7 +779,7 @@ export function searchCode(pattern, targetPath = '.', { maxMatches = 40, recordT
     if (recordTelemetry) scannedTokens += estimateTokens(content);
     if (!regex.test(content)) continue;
 
-    const { lines, symbols } = parseFileSymbols(content, file);
+    const { lines, symbols } = locations ? { lines: content.split(/\r?\n/) } : parseFileSymbols(content, file);
     const rel = path.relative(baseDir, file).replace(/\\/g, '/') || path.basename(file);
 
     for (let i = 0; i < lines.length; i += 1) {
@@ -788,6 +788,10 @@ export function searchCode(pattern, targetPath = '.', { maxMatches = 40, recordT
       if (offset < 0) continue;
 
       const lineNo = i + 1;
+      if (locations) {
+        hits.push(rel + ':' + lineNo);
+        continue;
+      }
       let enclosing = null;
       for (const sym of symbols) {
         if (sym.startLine <= lineNo && lineNo <= sym.endLine) {
@@ -834,7 +838,7 @@ export function searchCode(pattern, targetPath = '.', { maxMatches = 40, recordT
  * @param {string} [query]      symbol name or start:end range
  * @param {object} [opts]
  */
-export function contextBundle(filePath, query, { pad = 2, indexLimit = 6, recordTelemetry = true, stateDir } = {}) {
+export function contextBundle(filePath, query, { pad = 2, indexLimit = 6, names = false, recordTelemetry = true, stateDir } = {}) {
   const resolved = path.resolve(filePath);
   if (!fs.existsSync(resolved)) {
     throw new Error(`File not found: ${filePath}`);
@@ -851,6 +855,13 @@ export function contextBundle(filePath, query, { pad = 2, indexLimit = 6, record
   const { lines, symbols } = parseFileSymbols(content, resolved);
   const base = path.basename(resolved);
   const safePad = Math.max(0, Number(pad) || 0);
+
+  if (names) {
+    if (query) throw new Error('Choose either a target or --names');
+    const output = symbols.map(s => s.name).join('\n') || '[ats] No symbols detected';
+    if (recordTelemetry) recordSavings({ cmd: 'ctx', rawText: content, outText: output, stateDir });
+    return output;
+  }
 
   // No target: a structural digest of this file, still one call.
   if (!query) {

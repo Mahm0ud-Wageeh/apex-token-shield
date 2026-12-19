@@ -29,6 +29,7 @@ export const MCP_TOOLS = [
       type: 'object',
       properties: {
         path: { type: 'string', description: 'File or directory path' },
+        names: { type: 'boolean', description: 'Only detected symbol names, no target' },
         target: { type: 'string', description: 'Optional symbol(s) or range(s), comma-separated (e.g. "fnA,fnB" or "10:40")' },
         pad: { type: 'number', description: 'Optional context lines around target (default 2)' },
       },
@@ -37,10 +38,11 @@ export const MCP_TOOLS = [
   },
   {
     name: 'ats_pack',
-    description: 'Read prioritized file#symbol, file#start:end or file#~literal (unique matching line ±2) across files under one estimated token budget. Numbered omissions refer to input order.',
+    description: 'Read prioritized file#symbol, file#/json/pointer (scalar), file#start:end or file#~literal (unique matching line ±2) across files under one estimated token budget. Numbered omissions refer to input order.',
     inputSchema: {
       type: 'object',
       properties: {
+        compact: { type: 'boolean', description: 'Keep range headers, omit per-line prefixes' },
         refs: { type: 'array', items: { type: 'string' }, minItems: 1, maxItems: 12 },
         budget: { type: 'integer', minimum: 128, maximum: 32000, default: 1200 },
       },
@@ -53,6 +55,7 @@ export const MCP_TOOLS = [
     inputSchema: {
       type: 'object',
       properties: {
+        locations: { type: 'boolean', description: 'Only path and line per match' },
         pattern: { type: 'string', description: 'Search string or regex pattern' },
         dir: { type: 'string', description: 'Root directory (default ".")' },
         max: { type: 'integer', minimum: 1, description: 'Max matches (default 40)' },
@@ -88,16 +91,17 @@ export const MCP_TOOLS = [
   },
   {
     name: 'ats_filter',
-    description: 'Compress noisy build or test log text by prioritizing failures and summaries. Attempts to vault raw text when truncated.',
+    description: 'Summarize one local log path or inline text. Only inline text may be vaulted on truncation.',
     inputSchema: {
       type: 'object',
       properties: {
+        path: { type: 'string', description: 'Local UTF-8 log under server cwd (5 MiB maximum). Private by default. Supply path OR text.' },
         text: { type: 'string', description: 'Raw command or log output to compress' },
         maxLines: { type: 'number', description: 'Max summary lines before vault notice (default 45, cap 500)' },
         budget: { type: 'integer', minimum: 128, maximum: 32000, default: 1600 },
+        signals: { type: 'boolean', description: 'Focus on recognized diagnostics, omitting unrelated output' },
         private: { type: 'boolean', description: 'Skip vault and ledger writes for this log' },
       },
-      required: ['text'],
     },
   },
   {
@@ -181,19 +185,38 @@ function computeCostText({ filePath, symbol, contextTokens, turnsRemaining }) {
   ].join('\n');
 }
 
+function localLog(file) {
+  if (typeof file !== 'string' || !file.trim()) throw new Error('Expected a local log path');
+  if (/^(?:\\\\|\/\/)/.test(file)) throw new Error('Network log paths are unsupported');
+  const root = fs.realpathSync(process.cwd());
+  const inside = candidate => {
+    const rel = path.relative(root, candidate);
+    if (rel === '..' || rel.startsWith('..' + path.sep) || path.isAbsolute(rel)) {
+      throw new Error('Log path must stay under the server working directory');
+    }
+    return candidate;
+  };
+  const resolved = inside(fs.realpathSync(inside(path.resolve(root, file))));
+  const stat = fs.statSync(resolved);
+  if (!stat.isFile() || stat.size > 5 * 1024 * 1024) throw new Error('Expected a regular log up to 5 MiB');
+  const data = fs.readFileSync(resolved);
+  if (data.includes(0)) throw new Error('Binary logs are unsupported');
+  return new TextDecoder('utf-8', { fatal: true }).decode(data);
+}
+
 export function executeMcpTool(name, args = {}) {
   switch (name) {
     case 'ats_ctx': {
       if (!args.path) throw new Error('ats_ctx requires "path"');
       const pad = typeof args.pad === 'number' ? args.pad : 2;
-      return contextBundle(args.path, args.target || undefined, { pad });
+      return contextBundle(args.path, args.target || undefined, { pad, names: args.names === true });
     }
     case 'ats_pack':
-      return contextPack(args.refs, { budget: args.budget });
+      return contextPack(args.refs, { budget: args.budget, compact: args.compact === true });
     case 'ats_search': {
       if (!args.pattern) throw new Error('ats_search requires "pattern"');
       const maxMatches = typeof args.max === 'number' ? args.max : 40;
-      return searchCode(args.pattern, args.dir || '.', { maxMatches });
+      return searchCode(args.pattern, args.dir || '.', { maxMatches, locations: args.locations === true });
     }
     case 'ats_diff': {
       const gitArgs = Array.isArray(args.args) ? args.args.map(String) : [];
@@ -205,11 +228,15 @@ export function executeMcpTool(name, args = {}) {
       return res.content;
     }
     case 'ats_filter': {
-      if (typeof args.text !== 'string') throw new Error('ats_filter requires string "text"');
+      const fromFile = args.path !== undefined;
+      if (fromFile === (args.text !== undefined) || (!fromFile && typeof args.text !== 'string')) {
+        throw new Error('ats_filter requires exactly one of text or path');
+      }
       const maxLines = typeof args.maxLines === 'number' ? args.maxLines : 45;
       if (args.private !== undefined && typeof args.private !== 'boolean') throw new Error('private must be boolean');
-      return filterStream(args.text, { maxLines, budget: args.budget, privateMode: args.private,
-        vaultOnTruncate: true, command: 'mcp:ats_filter' }).text;
+      const input = fromFile ? localLog(args.path) : args.text;
+      return filterStream(input, { maxLines, budget: args.budget, privateMode: args.private ?? fromFile, signals: args.signals === true,
+        vaultOnTruncate: !fromFile, command: 'mcp:ats_filter' }).text;
     }
     case 'ats_vault': {
       const action = args.action || 'info';

@@ -6,13 +6,9 @@ import { fileURLToPath } from 'node:url';
 import { contextBundle, outlineTarget, sliceFile, searchCode } from '../src/code-intel.mjs';
 import { contextPack } from '../src/context-pack.mjs';
 import { runFiltered, filterStream, compactGitDiff } from '../src/log-shield.mjs';
-import { generateRepoMap } from '../src/repo-map.mjs';
-import { generateHandoff } from '../src/handoff.mjs';
-import { auditEnvironment, formatGainReport, compressMarkdownRule, doctorEnvironment } from '../src/auditor.mjs';
 import { queryVault, resetLedger, readLedger } from '../src/ledger.mjs';
 import { estimateTokens, formatCompactNumber } from '../src/tokens.mjs';
 import { compareStrategies, breakEvenReadTokens, DEFAULT_SESSION, kernelTax } from '../src/cost.mjs';
-import { startMcpServer } from '../src/mcp-server.mjs';
 
 const PKG_PATH = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', 'package.json');
 const VERSION = JSON.parse(fs.readFileSync(PKG_PATH, 'utf8')).version;
@@ -21,17 +17,17 @@ const HELP_TEXT = `Apex Token Shield (ats) v${VERSION} — surgical context for 
 
 Read
   ats ctx <file> [sym1,sym2|s:e]      ONE call: exact block(s) + index (code, JSON, YAML, SQL, CSS, Vue/HTML)
-  ats ctx <file>                      ONE call: structural digest (symbols + line ranges)
+  ats ctx <file> [--names]            Structural digest, or only detected symbol names
   ats ctx <dir>                       Structural digest of a directory
-  ats pack <file#target>... [--budget N]  Symbol, 1:9 or ~literal (unique line ±2), 1200 estimated tokens total
+  ats pack <file#target>... [--compact] [--budget N]  Symbol, /json/pointer, 1:9 or ~literal (unique line ±2), 1200 estimated tokens total
   ats outline <file|dir>              Symbol skeleton (kept for compatibility)
   ats slice <file> <symbol|start:end> One block (kept for compatibility; prefer ctx)
-  ats search <pattern> [dir]          Symbol-annotated search, skips build dirs and lockfiles
+  ats search <pattern> [dir] [--locations]  Symbol-annotated hits or just file:line
 
 Run and diff
   ats run "command" [--private]       Preserve exit code, vault on truncation unless private
   ats filter [--private]              Compress stdin without a vault
-  run/filter: --budget 128..32000 (default 1600), --max-lines N, --private skips ledger and vault
+  run/filter: --budget 128..32000 (default 1600), --max-lines N, --signals for diagnostics, --private skips ledger and vault
   ats vault <info|grep|tail|head> [x] Query the latest vaulted log (no re-run)
   ats diff [git-diff-args...]         Diff with lockfile/generated hunks suppressed
 
@@ -71,7 +67,7 @@ function stripFlags(args, flagsWithValues = [], booleanFlags = []) {
 
 function logOptions(args, maxLines) {
   const budget = Number(flagValue(args, '--budget', args.includes('--budget') ? NaN : 1600));
-  return { budget, maxLines, privateMode: args.includes('--private') };
+  return { budget, maxLines, signals: args.includes('--signals'), privateMode: args.includes('--private') };
 }
 
 function readStdin() {
@@ -136,16 +132,16 @@ async function main() {
     switch (subcmd) {
       case 'ctx': {
         const pad = Number(flagValue(rest, '--pad', 2));
-        const positional = stripFlags(rest, ['--pad']);
+        const positional = stripFlags(rest, ['--pad'], ['--names']);
         if (positional.length < 1) throw new Error('Usage: ats ctx <file|dir> [symbol|start:end] [--pad N]');
-        process.stdout.write(contextBundle(positional[0], positional[1], { pad }) + '\n');
+        process.stdout.write(contextBundle(positional[0], positional[1], { pad, names: rest.includes('--names') }) + '\n');
         break;
       }
 
       case 'pack': {
         const budget = Number(flagValue(rest, '--budget', rest.includes('--budget') ? NaN : 1200));
-        const refs = stripFlags(rest, ['--budget']);
-        process.stdout.write(contextPack(refs, { budget }) + '\n');
+        const refs = stripFlags(rest, ['--budget'], ['--compact']);
+        process.stdout.write(contextPack(refs, { budget, compact: rest.includes('--compact') }) + '\n');
         break;
       }
 
@@ -166,9 +162,9 @@ async function main() {
 
       case 'search': {
         const maxMatches = Number(flagValue(rest, '--max', 40));
-        const positional = stripFlags(rest, ['--max']);
+        const positional = stripFlags(rest, ['--max'], ['--locations']);
         if (positional.length < 1) throw new Error('Usage: ats search <pattern> [dir] [--max N]');
-        process.stdout.write(searchCode(positional[0], positional[1] || '.', { maxMatches }) + '\n');
+        process.stdout.write(searchCode(positional[0], positional[1] || '.', { maxMatches, locations: rest.includes('--locations') }) + '\n');
         break;
       }
 
@@ -176,7 +172,7 @@ async function main() {
         const split = rest.indexOf('--');
         const options = split < 0 ? rest : rest.slice(0, split);
         const maxLines = Number(flagValue(options, '--max-lines', 45));
-        const command = split < 0 ? stripFlags(rest, ['--max-lines', '--budget'], ['--private']) : rest.slice(split + 1);
+        const command = split < 0 ? stripFlags(rest, ['--max-lines', '--budget'], ['--private', '--signals']) : rest.slice(split + 1);
         const res = runFiltered(command.join(' '), logOptions(options, maxLines));
         if (res.output) process.stdout.write(res.output + '\n');
         process.exitCode = res.exitCode;
@@ -216,7 +212,7 @@ async function main() {
       case 'map': {
         const stdoutOnly = rest.includes('--stdout');
         const positional = stripFlags(rest, [], ['--stdout']);
-        const res = generateRepoMap(positional[0] || '.', { writeToFile: !stdoutOnly });
+        const res = (await import('../src/repo-map.mjs')).generateRepoMap(positional[0] || '.', { writeToFile: !stdoutOnly });
         if (!stdoutOnly) process.stdout.write(`[ats map] Saved compact repo memory -> ${res.mapPath}\n`);
         process.stdout.write(res.content + '\n');
         break;
@@ -226,7 +222,7 @@ async function main() {
         const writeFile = rest.includes('--write');
         const note = flagValue(rest, '--note', '');
         const positional = stripFlags(rest, ['--note'], ['--write', '--stdout']);
-        const res = generateHandoff({ cwd: positional[0] || process.cwd(), note, writeToFile: writeFile });
+        const res = (await import('../src/handoff.mjs')).generateHandoff({ cwd: positional[0] || process.cwd(), note, writeToFile: writeFile });
         if (res.handoffPath) process.stdout.write(`[ats handoff] Saved (~${res.tokens} tok) -> ${res.handoffPath}\n`);
         process.stdout.write(res.content + '\n');
         break;
@@ -235,14 +231,14 @@ async function main() {
       case 'audit': {
         const asJson = rest.includes('--json');
         const positional = stripFlags(rest, [], ['--json']);
-        const rep = auditEnvironment({ workspaceDir: positional[0] || process.cwd() });
+        const rep = (await import('../src/auditor.mjs')).auditEnvironment({ workspaceDir: positional[0] || process.cwd() });
         process.stdout.write(asJson ? JSON.stringify(rep, null, 2) + '\n' : rep.formatted + '\n');
         break;
       }
 
       case 'doctor': {
         const asJson = rest.includes('--json');
-        const rep = doctorEnvironment({ workspaceDir: process.cwd() });
+        const rep = (await import('../src/auditor.mjs')).doctorEnvironment({ workspaceDir: process.cwd() });
         process.stdout.write(asJson ? JSON.stringify(rep.checks, null, 2) + '\n' : rep.formatted + '\n');
         break;
       }
@@ -267,7 +263,7 @@ async function main() {
           break;
         }
         const ledger = readLedger();
-        process.stdout.write(formatGainReport() + '\n');
+        process.stdout.write((await import('../src/auditor.mjs')).formatGainReport() + '\n');
         // Modelled session saving, clearly separated from the measured CLI numbers above.
         const modelled = compareStrategies({
           baseline: [ledger.totalRawTokens],
@@ -292,7 +288,7 @@ async function main() {
         const writeChanges = rest.includes('--write');
         const positional = stripFlags(rest, [], ['--write']);
         if (!positional[0]) throw new Error('Usage: ats compress-rule <file> [--write]');
-        const res = compressMarkdownRule(positional[0], { writeChanges });
+        const res = (await import('../src/auditor.mjs')).compressMarkdownRule(positional[0], { writeChanges });
         process.stdout.write(
           `[ats compress-rule] ${res.filePath}: ~${res.beforeTokens} -> ~${res.afterTokens} tok (saved ~${res.savedTokens} tok)${
             res.backupPath ? ` | backup: ${res.backupPath}` : ' [dry-run, pass --write to apply]'
@@ -302,7 +298,7 @@ async function main() {
       }
 
       case 'mcp': {
-        startMcpServer();
+        (await import('../src/mcp-server.mjs')).startMcpServer();
         break;
       }
 
