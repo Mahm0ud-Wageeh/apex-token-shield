@@ -1,150 +1,130 @@
-# درع التوكنات Apex (`ats`)
+# Apex Token Shield
 
-> تحكّم ذكي في التوكنات والسياق لتطبيقات الديسكتوب، وكلاء الـ IDE، وأدوات سطر الأوامر — بدون أي مكتبات خارجية: خادم MCP مدمج، قراءة دقيقة بنداء واحد، ضغط مخرجات الأوامر، استراتيجية متعددة النماذج، ونموذج تكلفة صادق.
+[English](./README.md) · [جرّب الأداة](#جرّب-الأداة) · [التثبيت](#التثبيت) · [القياس](#القياس) · [حل المشاكل](#حل-المشاكل)
 
-[![npm version](https://img.shields.io/npm/v/apex-token-shield.svg)](https://www.npmjs.com/package/apex-token-shield)
-[![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](./LICENSE)
-[![Dependencies: 0](https://img.shields.io/badge/dependencies-0-brightgreen.svg)](./package.json)
-[![Node.js: >=18](https://img.shields.io/badge/node-%3E%3D18.0.0-success.svg)](./package.json)
+**خلّي الـ agent يقرأ السطور اللي محتاجها.** اجمع دوال من ملفات مختلفة في طلب واحد بميزانية محددة، لاقي سبب فشل الاختبارات وسط الـ logs، وانقل اللي اتعمل لمحادثة جديدة.
 
-**اللغات:** [English](./README.md) | **العربية**
+[![npm](https://img.shields.io/npm/v/apex-token-shield.svg)](https://www.npmjs.com/package/apex-token-shield)
+[![CI](https://github.com/Mahm0ud-Wageeh/apex-token-shield/actions/workflows/ci.yml/badge.svg)](https://github.com/Mahm0ud-Wageeh/apex-token-shield/actions/workflows/ci.yml)
+[![Node.js 18+](https://img.shields.io/badge/Node.js-18%2B-317048)](./package.json)
+[![MIT](https://img.shields.io/badge/license-MIT-blue)](./LICENSE)
 
-![Apex Token Shield Demo](./assets/demo.svg)
+CLI محلي · 9 أدوات MCP · [Skill للـ agents](./skills/using-token-shield/SKILL.md) · بدون أي dependencies وقت التشغيل
 
----
+## جرّب الأداة
 
-## لماذا Apex Token Shield؟
+من المجلد الرئيسي للريبو، شغّل الأمر ده باستخدام Node.js 18 أو أحدث. مش محتاج تثبيت أو API key.
 
-في كل دورة محادثة مع أي نموذج ذكاء اصطناعي، يُعاد تحصيل السياق كاملًا. أي ملف كامل يُقرأ بلا داعي، أو ملف قفل في `git diff`، أو سجل اختبارات طويل، أو نداء إضافي غير ضروري يُدفع ثمنه مرارًا في كل رسالة تالية.
-
-**Apex Token Shield** يقلل استهلاك التوكنات الحقيقي في **كل** بيئات العمل — حتى بدون Terminal:
-
-1. **تطبيقات الديسكتوب والدردشة (بدون Terminal):** خادم **MCP مدمج بدون اعتماديات (`ats mcp`)** لتطبيقات Claude Desktop و Cursor و Windsurf و Antigravity — بالإضافة إلى حزمة تعليمات مختصرة (<120 توكن) في `templates/desktop-custom-instructions.md` لتطبيقات ChatGPT و Claude Web/Projects و Gemini App/Gems.
-2. **وكلاء الـ IDE والأدوات الأصلية:** نواة دائمة تحت 70 توكن + مهارة `SKILL.md` توجه الوكيل لاستخدام القراءة المحددة بنداء واحد (نطاق أسطر أصلي أو MCP `ats_ctx` أو CLI `ats ctx`)، ودمج النداءات المتوازية، والحفاظ على Prompt Cache.
-3. **وكلاء سطر الأوامر (CLI):** أوامر محلية بلا إنترنت (`ats ctx`, `ats run`, `ats filter`, `ats diff`, `ats search`, `ats map`, `ats vault`) + Hook اختياري (`--with-hooks`) لـ Claude Code.
-4. **استغلال قوة كل نموذج (Multi-Model Playbook):** قواعد مصممة لطريقة تسعير وقوة كل عائلة نماذج: **Claude** (المخرجات أغلى 5× + Prompt Caching بنسبة 90% + تفويض البحث لـ Haiku)، **Gemini** (تفويض المسح لـ Flash/Flash-Lite وتجنب تجاوز 200k بلا داعي)، و**OpenAI / Codex** (حماية Reasoning Tokens والوقف عند الفشل الثاني).
-5. **أرقام صادقة بدون مبالغة:** يفصل بين تقليل مخرجات الأداة المقيس وبين التوفير المحسوب على مستوى الجلسة كاملة.
-
-```bash
-ats ctx src/billing.ts settleInvoice,refund   # نداء واحد: دالة أو أكثر + فهرس (كود، JSON، YAML، SQL، CSS، Vue)
-ats run "npm test"                            # مخرجات مضغوطة، والسجل الكامل محفوظ في الخزنة
-ats diff                                      # فروقات بدون ضجيج ملفات القفل والملفات المولّدة
-npm test 2>&1 | ats filter                    # بدون hooks: يعمل في أي شل عبر الأنبوب
-ats handoff --note "إنهاء إصلاح المصادقة"     # ملخص <=250 توكن لفتح شات جديد نظيف بدون فقدان السياق
-ats mcp                                       # خادم MCP (8 أدوات أصلية) لتطبيقات الديسكتوب بدون Terminal
-ats doctor                                    # فحص PATH وميزانية النواة ومزامنة المهارة والاستخدام
-ats cost src/big.ts handler                   # مقارنة التكلفة الحقيقية لهذا الملف مع الدرع وبدونه
+```sh
+node bin/ats.mjs pack "src/tokens.mjs#estimateTokens" "src/cost.mjs#compareStrategies" --budget 500
 ```
 
----
+هتشوف الدالتين بأرقام السطور في طلب واحد. في [تجربتنا](#القياس) حجم النتيجة كان **444 توكن تقديري**. جرّب تقلّل الميزانية لـ `--budget 128` وهتشوف إيه اللي ما دخلش فيها.
 
-## يعمل في كل مكان (تطبيقات الديسكتوب، الـ IDE، و CLI)
+```text
+#1 over budget L62-91
+#2 over budget L53-66
+```
 
-| البيئة / الأداة | طريقة التكامل | يحتاج Terminal؟ |
-|---|---|---|
-| **Claude Desktop** | خادم MCP مدمج (`--with-mcp`) + تعليمات الديسكتوب | لا |
-| **ChatGPT و Gemini App/Gems** | حزمة التعليمات المختصرة (`templates/desktop-custom-instructions.md`) | لا |
-| **Antigravity / Gemini** | قاعدة عامة + مهارة `using-token-shield` + خيار MCP (`--with-mcp`) | اختياري |
-| **Cursor / Windsurf / Cline** | قواعد المشروع + خيار MCP (`--with-mcp`) | اختياري |
-| **Claude Code** | بلوك `CLAUDE.md` + المهارة + Hook اختياري (`--with-hooks`) | نعم |
-| **Codex CLI / OpenCode / Copilot** | `AGENTS.md` / `copilot-instructions.md` + المهارة | نعم |
+كل رقم بيرجع لترتيب الطلب. لو محتاج الجزء اللي بيحسب الفرق بس، حدّد `"src/cost.mjs#59:65"` أو زوّد الميزانية. الأداة بتوضح إن الجزء اتشال بدل ما تعرض دالة ناقصة كأنها كاملة.
 
----
-
-## الأرقام الحقيقية (مقيسة مقابل محسوبة)
-
-أمر `npm run benchmark` يعرض مخرجات الأداة المقيسة وتكلفة الجلسة المحسوبة بشكل منفصل تمامًا.
-
-### خمس مهام حقيقية على هذا المستودع — مخرجات مقيسة
-
-| المهمة | بدون الدرع | مع `ats` | التوفير |
-|---|---:|---:|---:|
-| تعديل دالة واحدة في ملف 600 سطر | 5,500 | 1,100 | 79.1% |
-| فهم ملف 500 سطر قبل تعديله | 6,600 | 236 | 96.4% |
-| إيجاد دالة مساعدة في `src/` | 22,400 | 443 | 98.0% |
-| مراجعة فروقات كوميت حقيقي | ~37,000 | ~17,000 | 54% |
-| تشغيل ملف اختبار واحد وقراءة النتيجة | 235 | 155 | 34.0% |
-| **الإجمالي** | **~72,000** | **~19,000** | **74%** |
-
-المهام الخمس نفسها محسوبة كما تحاسب حلقة الوكيل (سياق 14,000 وستة أدوار متبقية): **~1.1M ← ~692K (توفير ~35% من الفاتورة الفعلية للجلسة)**.
-
-### تكلفة الجلسة المحسوبة بنموذج (`src/cost.mjs`)
-
-| السيناريو | بدون الدرع | نداءان (`outline`+`slice`) | نداء واحد (`ats ctx`) |
-|---|---:|---:|---:|
-| قراءة دالة في ملف 375 سطرًا | 140.7K | 131.7K (6.5%) | **113.3K (19.5%)** |
-| مخرجات اختبار فاشل (306 سطرًا) | 142.9K | — | **112.6K (21.2%)** |
-| فروقات مع `package-lock.json` | 264.0K | — | **112.8K (57.3%)** |
-| بداية باردة (13 ملفًا) | 973.9K | — | **115.6K (88.1%)** |
-
-معايرة مقدّر التوكنات أمام `o200k_base`: متوسط انحياز **+0.3%** فقط.
-
----
+![مقارنة قراءة ملفين كاملين بقراءة الدالتين المطلوبتين بس](./assets/demo.svg)
 
 ## التثبيت
 
-```bash
-npx -y apex-token-shield
-```
+**اختار نطاق واحد.** أول أمر بيعرض التغييرات المتوقعة قبل التنفيذ. أوامر `npx` بتستخدم النسخة المنشورة على npm. عشان تستخدم الكود الموجود في الريبو، استبدل `npx -y apex-token-shield` بـ `node install.mjs`. لو نسختك قديمة، اتأكد إن `pack` موجود في `ats help`.
 
-*(أو مباشرة من GitHub: `npx -y github:Mahm0ud-Wageeh/apex-token-shield`)*
-
-المُثبّت لا يثبّت أبدًا دون سؤالك، ويعرض عليك 3 نطاقات واضحة:
-1. **كل الأدوات على الجهاز** — `--all`
-2. **أداة واحدة فقط** — `--agent <antigravity|claude|codex|copilot|opencode|universal>`
-3. **مجلد مشروع واحد فقط بدون أي تغيير عام** — `--project "./app"`
-
-ويمكنك تفعيل خادم MCP لتطبيقات الديسكتوب والـ Hook الذكي في نفس الأمر:
-
-```bash
-# تثبيت عام + تسجيل خادم MCP في تطبيقات الديسكتوب المكتشفة (Claude Desktop, Cursor, Windsurf, Antigravity)
-npx -y apex-token-shield --all --with-mcp
-
-# بالإضافة إلى تفعيل PreToolUse Hook في Claude Code لاعتراض الأوامر المزعجة وملفات القفل
-npx -y apex-token-shield --all --with-mcp --with-hooks
-```
-
-ثم افحص التثبيت:
-
-```bash
+```sh
+npx -y apex-token-shield --agent codex --dry-run
+npx -y apex-token-shield --agent codex
 ats doctor
 ```
 
-التثبيت غير مدمّر بالكامل (علامات محددة + نسخ احتياطية بالتاريخ + يحفظ `@RTK.md` وكل خوادم MCP والـ hooks الأخرى)، و `--uninstall` يزيل ملفات الدرع فقط بأمان كامل.
-
----
-
-## مرجع الأوامر وأدوات MCP
-
-| أمر CLI | أداة MCP | الغرض |
+| هتستخدمها فين؟ | اختيار التثبيت | اللي بيتغيّر |
 |---|---|---|
-| `ats ctx <file> [sym1,sym2\|s:e]` | `ats_ctx` | نداء واحد: بلوك أو أكثر + فهرس (كود، JSON، YAML، SQL، CSS، Vue/HTML) |
-| `ats search <pattern> [dir]` | `ats_search` | بحث موسوم بالدوال مع تخطي ملفات القفل والبناء |
-| `ats diff [git-args...]` | `ats_diff` | فروقات مضغوطة بدون ملفات القفل |
-| `ats map [dir]` | `ats_map` | خريطة معمارية للمستودع في <=60 سطرًا |
-| `ats run "<cmd>"` / `\| ats filter` | `ats_filter` | ضغط السجلات المزعجة وحفظ السجل الكامل في الخزنة |
-| `ats vault <info\|grep\|tail\|head>` | `ats_vault` | البحث في سجل آخر أمر/فلتر دون إعادة تشغيله |
-| `ats handoff [dir] [--note "..."]` | `ats_handoff` | ملخص تسليم جلسة مضغوط (~200 توكن) لفتح شات جديد نظيف |
-| `ats cost <file> [symbol]` | `ats_cost` | حساب التكلفة الفعلية لملف مع الدرع وبدونه |
-| `ats mcp` | — | تشغيل خادم MCP عبر stdio (8 أدوات) لتطبيقات الديسكتوب |
-| `ats audit [dir]` | — | فحص ضريبة القواعد الدائمة و `@file` وخوادم MCP |
-| `ats doctor` | — | فحص PATH والميزانية ومزامنة المهارات والاستخدام |
-| `ats gain [--reset\|--json]` | — | تقرير التوفير المقيس والمحسوب |
-| `ats compress-rule <file> [--write]` | — | ضغط ملفات قواعد Markdown مع نسخة احتياطية |
+| مشروع واحد | `--project .` | نسخة محلية من الأداة والـ skill وقواعد المشروع وخريطة الملفات |
+| أداة أو أكتر | `--agent codex,claude` | قواعد أو skills للأدوات المحددة وCLI مشترك |
+| كل الأدوات المكتشفة | `--all` | التكاملات المتاحة والـ skill العامة |
+| شات من غير أدوات | [انسخ التعليمات](./templates/desktop-custom-instructions.md) | النص اللي بتضيفه بنفسك بس |
 
----
+الأسماء المتاحة هي `codex` و`claude` و`antigravity` و`opencode` و`universal` و`copilot`. اختيار Copilot بيضيف قواعد بس. لو ثبّت جوه مشروع، شغّل `node .agents/apex-token-shield/bin/ats.mjs help` من مجلد المشروع الرئيسي.
 
-## التحقق
+خيارا `--with-mcp` و`--with-hooks` بيطبّقوا على التطبيقات المدعومة اللي الأداة بتكتشفها، حتى لو حدّدت agent واحد. راجع النطاق بـ `--dry-run`. الـ hooks ممكن تعيد كتابة أوامر بسيطة في Claude Code وتعرض تذكيرات في Codex. التثبيت جوه المشروع بس بيتخطّى الخيارين.
 
-```bash
+## استخدام الـ skill
+
+بعد التثبيت، جرّب تطلب من الـ agent طلب زي ده.
+
+> [eco] حدّد الـ assertion اللي فشل، ورّيني أصغر جزء من الكود يفسّر السبب، وقولّي إيه اللي اتأكدت منه.
+
+وسم `[eco]` بيستهدف رد في أربع سطور. وسم `[max]` بيوسّع التحقق ويشمل الحالات الطرفية. لو مفيش CLI أو MCP، الـ skill تقدر تستخدم قراءة السطور المتاحة في المحرّر.
+
+| المهمة | CLI | MCP |
+|---|---|---|
+| قراءة دالة أو سطور | `ats ctx src/tokens.mjs "estimateTokens,92:95" --pad 0` | `ats_ctx` |
+| جمع أجزاء من ملفات | `ats pack "a.ts#fn" "b.ts#8:14" --budget 800` | `ats_pack` |
+| البحث عن استخدام دالة | `ats search "recordSavings" src --max 8` | `ats_search` |
+| مراجعة التعديلات المضافة للـ staging | `ats diff --staged` | `ats_diff` |
+| عرض خريطة المشروع من غير حفظ | `ats map --stdout` | `ats_map` |
+| تلخيص سجل موجود | `npm test 2>&1 \| ats filter` | `ats_filter` |
+| مراجعة آخر سجل محفوظ | `ats vault info` | `ats_vault` |
+| تجهيز ملخص لمحادثة جديدة | `ats handoff --note "Verify the parser fix"` | `ats_handoff` |
+| تقدير تكلفة قراءة | `ats cost src/tokens.mjs estimateTokens` | `ats_cost` |
+
+أمر `pack` بياخد من 1 لـ 12 جزء بالترتيب اللي تحدّده. اكتب اسم الدالة بدقة أو نطاق سطور شامل البداية والنهاية. الميزانية الافتراضية 1,200 توكن تقديري، والمسموح من 128 لـ 32,000. لو جزء كبير ما دخلش، الأداة بتجرّب الأجزاء الأصغر بعده. اكتشاف الدوال تقريبي، فاستخدم أرقام السطور لو الاسم متكرر.
+
+البحث بيفحص لحد 250 ملف مؤهّل. أمر `diff` بيختصر التعديلات الكبيرة وبيخفي تفاصيل ملفات القفل والملفات المولّدة. راجع الأجزاء المهمة اللي اتشالت، واستخدم `git status --short` عشان تشوف الملفات الجديدة.
+
+### تشخيص اختبار فشل
+
+```sh
+ats run "npm test" --max-lines 25
+ats vault info
+ats vault grep "AssertionError" 5
+```
+
+أمر `run` بيشغّل الاختبارات في وضع CI وبيرجّع نفس exit code. راجع رسالة الحفظ ووقت التنفيذ واسم الأمر قبل ما تعتمد على آخر سجل. تمرير الخرج لـ `ats filter` عن طريق pipe ممكن يخفي كود الخروج الأصلي.
+
+**البيانات المحلية.** الـ ledger بيحفظ تقديرات الاستخدام. عند اختصار الخرج، `run` و`ats_filter` عبر MCP ممكن يحفظوا النص الأصلي في `~/.apex-token-shield/vault`، بحد أقصى خمس نسخ في السجل بجانب أحدث نسخة. أمر `ats filter` في الـ CLI مش بيحفظ النص في الـ Vault. تجنّب السجلات الحساسة وراجع ملخص التسليم قبل مشاركته. استخدم `APEX_TOKEN_SHIELD_HOME` لعزل بيانات التشغيل حتى لو التثبيت داخل مشروع.
+
+## MCP
+
+شغّل `ats mcp` من عميل بيدعم stdio. للإعداد اليدوي، اختار `node` واكتب المسار الكامل لملف `ats.mjs` وبعده `mcp`. [إعدادات العميل وأمثلة الأدوات](./skills/using-token-shield/references/desktop-prompt-pack.md).
+
+دي مدخلات `ats_pack` لو العميل بيبدأ من مجلد الريبو الرئيسي. استخدم مسارات كاملة لو بيبدأ من مكان مختلف.
+
+```json
+{
+  "refs": ["src/tokens.mjs#estimateTokens", "src/cost.mjs#compareStrategies"],
+  "budget": 500
+}
+```
+
+## القياس
+
+نفس الدالتين في مثال البداية. الاختبار بيتأكد إن العمليتين الحسابيتين موجودتين في النتيجة.
+
+| طريقة القراءة | عدد الطلبات | التوكنات التقديرية للنص |
+|---|---:|---:|
+| الملفين كاملين | 2 | 1,684 |
+| طلبين `ctx` مع الفهارس و`--pad 0` | 2 | 540 |
+| طلب `pack` واحد من غير فهارس | 1 | **444** |
+
+التجربة اتعملت على Windows وNode.js 24. الأرقام ممكن تتغيّر مع تعديل الملفات أو اختلاف نهايات السطور. الحساب مش شامل تعليمات الـ agent أو تغليف الأدوات أو رد الموديل. الفاتورة بتعتمد على الاستخدام الفعلي والـ caching. [دليل القياس](./skills/using-token-shield/references/model-routing.md) · [مقارنة الأدوات](./benchmarks/field-notes.md)
+
+```sh
 npm test
 npm run benchmark
-npm run benchmark:api   # اختياري: قياس حقيقي من Anthropic أو Gemini أو OpenAI
-ats doctor
-node install.mjs --status
-node install.mjs --uninstall
 ```
 
-## الترخيص
+أمر `ats gain` بيحسب صافي الفرق التقديري حتى لما الناتج يكبر. `ats audit` بيعرض حجم القواعد، و`ats cost` بيحاكي إعادة إرسال السياق من غير caching. [اختبار الـ API الاختياري](./benchmarks/real-api-proof.md) بيبعت طلبات فعلية وممكن يكلّفك فلوس.
 
-MIT © [محمود وجيه](https://github.com/Mahm0ud-Wageeh)
+## حل المشاكل
+
+- **الأمر `ats` مش موجود** — استخدم المسار اللي ظهر وقت التثبيت أو شغّل `node bin/ats.mjs help` من الريبو.
+- **مفيش أرقام في الـ ledger** — جرّب `ctx` أو `pack` وبعدها `ats gain`. القراءة المباشرة من المحرّر مش بتتسجّل هنا.
+- **أداة MCP ناقصة** — اتأكد من مسار النسخة، وأعد تشغيل العميل وراجع قائمة أدواته. [دليل أوامر CLI](./skills/using-token-shield/references/cli-playbook.md).
+
+راجع التكاملات العامة بـ `npx -y apex-token-shield --status`. لإزالة نسخة مشروع استخدم `npx -y apex-token-shield --uninstall --project .`، ولإزالة التكاملات العامة استخدم `npx -y apex-token-shield --uninstall`. احتفظ بأي تخصيصات قبل الإزالة. إزالة نسخة المشروع بتمسح نسخها الاحتياطية، وإزالة التكاملات العامة بتسيب مجلد بيانات التشغيل.
+
+[رخصة MIT](./LICENSE) · [محمود وجيه](https://github.com/Mahm0ud-Wageeh) · [بلّغ عن مشكلة](https://github.com/Mahm0ud-Wageeh/apex-token-shield/issues)

@@ -32,7 +32,13 @@ export function readLedger(stateDir) {
   if (!fs.existsSync(filePath)) return createEmptyLedger();
   try {
     const parsed = JSON.parse(fs.readFileSync(filePath, 'utf8'));
-    return { ...createEmptyLedger(), ...parsed };
+    // Derive signed totals for older ledgers that discarded expansion costs.
+    const ledger = { ...createEmptyLedger(), ...parsed };
+    ledger.totalSavedTokens = ledger.totalRawTokens - ledger.totalOutTokens;
+    for (const bucket of [...Object.values(ledger.byCommand), ...ledger.recent]) {
+      bucket.savedTokens = bucket.rawTokens - bucket.outTokens;
+    }
+    return ledger;
   } catch {
     return createEmptyLedger();
   }
@@ -49,7 +55,7 @@ export function resetLedger(stateDir) {
 export function recordSavings({ cmd, rawText = '', outText = '', stateDir }) {
   const rawTokens = estimateTokens(rawText);
   const outTokens = estimateTokens(outText);
-  const savedTokens = Math.max(0, rawTokens - outTokens);
+  const savedTokens = rawTokens - outTokens;
 
   try {
     const dir = resolveStateDir(stateDir);

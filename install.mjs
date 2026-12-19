@@ -33,8 +33,8 @@ Explicit Scope Flags:
 
 Optional Integrations:
   --with-mcp                   Register zero-dependency MCP server (\`ats mcp\`) in detected desktop apps
-                               (Claude Desktop, Cursor, Windsurf, Antigravity)
-  --with-hooks                 Register Claude Code PreToolUse hook (\`ats-hook.mjs --rewrite\`)
+                               (Claude Desktop, Cursor, Windsurf, Antigravity, Codex)
+  --with-hooks                 Register Claude Code rewrites and Codex reminders
 
 Management Flags:
   --status                     Show active agent integrations
@@ -205,10 +205,10 @@ async function main() {
   });
 
   process.stdout.write(
-    `=== Apex Token Shield ${dryRun ? '(DRY RUN) ' : ''}Installed Successfully [scope=${res.scope}] ===\n`
+    `=== Apex Token Shield ${dryRun ? 'Preview (DRY RUN)' : 'Installed Successfully'} [scope=${res.scope}] ===\n`
   );
   process.stdout.write(`Engine Home : ${res.stateDir}\n`);
-  process.stdout.write(`CLI Binding : ${res.atsCommand}${res.atsOnPath ? ' (on PATH)' : ' (absolute, ats not on PATH)'}\n`);
+  process.stdout.write(`CLI Binding : ${res.atsCommand}${res.scope === 'project' ? ' (from project root)' : dryRun ? ' (preview)' : res.atsOnPath ? ' (on PATH)' : ' (absolute, ats not on PATH)'}\n`);
   if (res.pathHint) {
     process.stdout.write(`PATH Fix    : ${res.pathHint}\n`);
   }

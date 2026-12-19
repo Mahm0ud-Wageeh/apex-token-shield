@@ -1,53 +1,42 @@
-# Desktop & Non-CLI App Setup Guide
+# Desktop and chat
 
-Apex Token Shield works everywhere — even when you never open a terminal. Pick the setup that matches your desktop app:
+## Plain chat
 
-## Option A — Native MCP Tools in Desktop Apps (Zero Terminal Needed)
+Copy this block into project instructions or include it in one prompt.
 
-Register the built-in zero-dependency MCP server (`ats mcp`) automatically:
-
-```bash
-npx -y apex-token-shield --all --with-mcp
+```text
+Use what I already provided. Ask for the smallest missing excerpt, with its path and line numbers if relevant. Preserve exact errors and code. Say which checks you ran and what remains uncertain. Avoid repeating unchanged text. [eco] aims for four lines. [max] checks edge cases.
 ```
 
-Or add this snippet manually to your desktop app's MCP config (`claude_desktop_config.json`, `~/.cursor/mcp.json`, `~/.codeium/windsurf/mcp_config.json`, or `~/.gemini/antigravity/mcp_config.json`):
+For a bug report, include the expected result, actual result, failing assertion and nearby code. Remove private values. If only a summary is available, mark any inference and name the detail needed to confirm it.
+
+## Local MCP
+
+If the client supports stdio, point it at Node and the absolute path to the installed CLI. Example for clients using an `mcpServers` JSON object, using a placeholder path to replace.
 
 ```json
 {
   "mcpServers": {
     "apex-token-shield": {
       "command": "node",
-      "args": ["<PATH_TO_HOME>/.apex-token-shield/bin/ats.mjs", "mcp"]
+      "args": ["/absolute/path/to/bin/ats.mjs", "mcp"]
     }
   }
 }
 ```
 
-Once connected, your desktop app gets 8 native surgical tools with zero shell spawning:
-- `ats_ctx` — 1-call file/symbol(s)/range(s) read + index (code, JSON, YAML, SQL, CSS, HTML/Vue/Svelte)
-- `ats_search` — symbol-annotated search skipping lockfiles & build dirs
-- `ats_diff` — compact git diff suppressing lockfile noise
-- `ats_map` — compact <=60-line repo map
-- `ats_filter` — compress pasted build/test logs (auto-vaults full raw log when truncated)
-- `ats_vault` — query the saved raw log (`info`, `grep`, `tail`, `head`) without re-running
-- `ats_handoff` — generate a <=250-token handoff brief to reset a bloated chat cleanly
-- `ats_cost` — honest multi-turn billed-token cost check
+Use absolute source paths when the server starts outside your project. Check the client's available tools before calling them. No shell command runner is exposed by the server.
 
-## Option B — Pure Chat / Desktop Apps (ChatGPT, Claude Web/Projects, Gemini App/Gems)
+| Request | Tool and example arguments |
+|---|---|
+| Read a function | `ats_ctx` `{"path":"src/tokens.mjs","target":"estimateTokens","pad":0}` |
+| Gather two blocks | `ats_pack` `{"refs":["src/tokens.mjs#estimateTokens","src/cost.mjs#compareStrategies"],"budget":500}` |
+| Find callers | `ats_search` `{"pattern":"estimateTokens","dir":"src","max":6}` |
+| Review staged edits | `ats_diff` `{"args":["--staged"]}` |
+| Orient without saving | `ats_map` `{"write":false}` |
+| Summarize supplied output | `ats_filter` `{"text":"FAIL checkout","maxLines":12}` |
+| Check latest saved log | `ats_vault` `{"action":"info"}` |
+| Draft a handoff | `ats_handoff` `{"note":"Verify checkout","write":false}` |
+| Model a read | `ats_cost` `{"path":"src/tokens.mjs","symbol":"estimateTokens"}` |
 
-Copy the ultra-compact block (<120 tokens) from `templates/desktop-custom-instructions.md` into your app's **Custom Instructions / Project Instructions / Gem Instructions**:
-
-```markdown
-- Minimize billed tokens: keep replies crisp, structured, and free of filler; never repeat my prompt or reprint unchanged files/code.
-- When MCP `ats_*` tools are available, use `ats_ctx` (1 call) for code reads, `ats_search` for lookup, `ats_diff` for diffs, and `ats_filter` for logs.
-- Ask for only the target function or error lines instead of full files (>150L) or lockfiles.
-- Stop after 2 failed attempts on the same issue and ask for the exact root-cause trace before retrying.
-- Tags: `[eco]` <=4 lines, direct answer only. `[max]` exhaustive edge-case check, still zero filler.
-```
-
-## Desktop Habits That Cut Quota Burn Immediately
-
-1. **Never paste whole files or lockfiles** into chat — paste only the target function + error stack trace (or let MCP `ats_ctx` fetch it).
-2. **Start a fresh chat when switching tasks** — old attachments are re-billed on every single follow-up message.
-3. **Batch questions** — ask 3 related questions in 1 message instead of 3 sequential turns (cuts context re-billing by ~3×).
-4. **Use `[eco]`** for quick lookups, translations, and shell/code one-liners.
+A truncated MCP filter result can store raw text locally. Check that a vault entry belongs to this task before quoting it or sharing a handoff.

@@ -157,7 +157,7 @@ export function auditEnvironment({ homeDir = os.homedir(), workspaceDir = proces
     '=== Apex Token Shield :: Context & Rule Audit ===',
     `Per-Turn Always-On Rule Tax : ~${formatCompactNumber(totalPerTurnTokens)} tokens/turn across ${items.length} file(s)`,
     `Configured MCP Servers      : ${mcpServerCount}`,
-    `Cumulative CLI Tokens Saved : ~${formatCompactNumber(ledger.totalSavedTokens)} tokens (${ledger.totalCalls} intercepted calls)`,
+    `Estimated net reduction    : ~${formatCompactNumber(ledger.totalSavedTokens)} tokens (${ledger.totalCalls} intercepted calls)`,
     '',
     'Top Always-On Instruction Files:',
   ];
@@ -195,11 +195,11 @@ export function formatGainReport(stateDir) {
       : '0.0';
 
   const lines = [
-    '=== Apex Token Shield :: Empirical Token Gain ===',
-    `Intercepted Operations : ${ledger.totalCalls}`,
-    `Raw Context Prevented  : ~${formatCompactNumber(ledger.totalRawTokens)} tokens`,
+    '=== Apex Token Shield :: Estimated tool output ===',
+    `Recorded operations   : ${ledger.totalCalls}`,
+    `Raw baseline           : ~${formatCompactNumber(ledger.totalRawTokens)} tokens`,
     `Compact Context Emitted: ~${formatCompactNumber(ledger.totalOutTokens)} tokens`,
-    `Net Tokens Saved       : ~${formatCompactNumber(ledger.totalSavedTokens)} tokens (${ratio}% reduction)`,
+    `Net reduction          : ~${formatCompactNumber(ledger.totalSavedTokens)} tokens (${ratio}%)`,
   ];
 
   const cmds = Object.entries(ledger.byCommand);
@@ -208,7 +208,7 @@ export function formatGainReport(stateDir) {
     for (const [cmd, stats] of cmds.sort((a, b) => b[1].savedTokens - a[1].savedTokens)) {
       const pct = stats.rawTokens > 0 ? ((stats.savedTokens / stats.rawTokens) * 100).toFixed(1) : '0.0';
       lines.push(
-        `  - ${cmd.padEnd(10)} : ${String(stats.calls).padStart(4)} calls | saved ~${formatCompactNumber(stats.savedTokens)} tok (${pct}%)`
+        `  - ${cmd.padEnd(10)} : ${String(stats.calls).padStart(4)} calls | reduction ~${formatCompactNumber(stats.savedTokens)} tok (${pct}%)`
       );
     }
   }

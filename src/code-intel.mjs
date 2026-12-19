@@ -670,7 +670,7 @@ export function outlineTarget(targetPath, { maxFiles = 60, recordTelemetry = tru
 
 const MAX_TEXT_FILE_BYTES = 5 * 1024 * 1024;
 
-function checkUnreadableBinaryOrHuge(resolvedPath) {
+export function checkUnreadableBinaryOrHuge(resolvedPath) {
   const stat = fs.statSync(resolvedPath);
   if (stat.size > MAX_TEXT_FILE_BYTES) {
     return `[ats] Skipped oversized file ${path.basename(resolvedPath)} (${(stat.size / (1024 * 1024)).toFixed(1)} MB > 5 MB limit).`;
@@ -749,7 +749,12 @@ export function sliceFile(filePath, query, { pad = 2, recordTelemetry = true, st
 export function searchCode(pattern, targetPath = '.', { maxMatches = 40, recordTelemetry = true, stateDir } = {}) {
   if (!pattern) throw new Error('search requires a pattern');
   const resolved = path.resolve(targetPath);
-  const files = collectCodeFiles(resolved, 250);
+  if (!Number.isInteger(maxMatches) || maxMatches < 1) throw new Error('max must be a positive integer');
+  const files = collectCodeFiles(resolved, 251);
+  const capped = files.length > 250;
+  if (capped) files.pop();
+  let scanned = 0;
+  let skipped = 0;
   const baseDir = fs.statSync(resolved).isDirectory() ? resolved : path.dirname(resolved);
 
   let regex;
@@ -765,6 +770,11 @@ export function searchCode(pattern, targetPath = '.', { maxMatches = 40, recordT
 
   for (const file of files) {
     if (hits.length >= maxMatches) break;
+    if (checkUnreadableBinaryOrHuge(file)) {
+      skipped++;
+      continue;
+    }
+    scanned++;
     const content = fs.readFileSync(file, 'utf8');
     rawScanned += content;
     if (!regex.test(content)) continue;
@@ -792,10 +802,16 @@ export function searchCode(pattern, targetPath = '.', { maxMatches = 40, recordT
     }
   }
 
+  const limits = [
+    hits.length >= maxMatches && 'match limit reached',
+    capped && '250-file limit reached',
+    skipped && (skipped + ' binary/oversized skipped'),
+  ].filter(Boolean);
+  const scope = scanned + (scanned === 1 ? ' file' : ' files') + (limits.length ? ' (' + limits.join(', ') + ')' : '');
   const output =
     hits.length > 0
-      ? `# Search "${pattern}" (${hits.length} matches across ${files.length} files)\n${hits.join('\n')}`
-      : `# Search "${pattern}" — 0 matches across ${files.length} files.`;
+      ? `# Search "${pattern}" (${hits.length} ${hits.length === 1 ? 'match' : 'matches'} across ${scope})\n${hits.join('\n')}`
+      : `# Search "${pattern}" — 0 matches across ${scope}.`;
 
   if (recordTelemetry) {
     recordSavings({ cmd: 'search', rawText: rawScanned, outText: output, stateDir });

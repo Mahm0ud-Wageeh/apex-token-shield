@@ -93,3 +93,17 @@ test('Overflow Vault stores full raw logs and supports grep, head, tail, and inf
     fs.rmSync(tmpDir, { recursive: true, force: true });
   }
 });
+
+test('gain accounts for added text, including legacy totals that ignored expansion', t => {
+  const stateDir = fs.mkdtempSync(path.join(os.tmpdir(), 'ats-net-'));
+  t.after(() => fs.rmSync(stateDir, { recursive: true, force: true }));
+  const event = recordSavings({ stateDir, cmd: 'ctx', rawText: 'a', outText: 'x'.repeat(120) });
+  assert.ok(event.savedTokens < 0);
+  const old = readLedger(stateDir);
+  old.totalSavedTokens = old.recent[0].savedTokens = old.byCommand.ctx.savedTokens = 0;
+  fs.writeFileSync(path.join(stateDir, 'ledger.json'), JSON.stringify(old));
+  const current = readLedger(stateDir);
+  assert.equal(current.totalSavedTokens, event.savedTokens);
+  assert.equal(current.byCommand.ctx.savedTokens, event.savedTokens);
+  assert.equal(current.recent[0].savedTokens, event.savedTokens);
+});

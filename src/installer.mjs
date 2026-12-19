@@ -150,7 +150,7 @@ function tryInstallInstantPathShim(homeDir, atsMjsPath) {
   const isHome = path.resolve(homeDir) === path.resolve(os.homedir());
   const candidates = [];
   if (process.platform === 'win32') {
-    if (process.env.APPDATA) candidates.push(path.join(process.env.APPDATA, 'npm'));
+    if (isHome && process.env.APPDATA) candidates.push(path.join(process.env.APPDATA, 'npm'));
     candidates.push(path.join(homeDir, 'AppData', 'Roaming', 'npm'));
   } else {
     candidates.push(path.join(homeDir, '.local', 'bin'));
@@ -480,7 +480,9 @@ function deployProjectScope({ projectDir, kernelBody, skillSrcDir, backupRoot, b
   if (!dryRun) {
     backupFileIfExists(cursorMdc, backupRoot, backups);
     fs.mkdirSync(path.dirname(cursorMdc), { recursive: true });
-    fs.copyFileSync(path.join(PACKAGE_ROOT, 'templates', 'cursor-apex-shield.mdc'), cursorMdc);
+    const template = fs.readFileSync(path.join(PACKAGE_ROOT, 'templates', 'cursor-apex-shield.mdc'), 'utf8');
+    const frontmatter = template.split('## Apex Token Shield')[0];
+    fs.writeFileSync(cursorMdc, frontmatter + kernelBody + '\n', 'utf8');
     generateRepoMap(ws, { stateDir });
   }
   installedTargets.push({ agent: 'project:cursor', type: 'project-rule', path: cursorMdc });

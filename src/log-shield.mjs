@@ -54,67 +54,46 @@ export function compressCommandOutput(rawOutput, { exitCode = 0, maxLines = 55 }
   }
 
   const formatted = orderedEntries.map((e) => (e.count > 1 ? `[x${e.count}] ${e.line}` : e.line));
-  const outLines = [];
+  const limit = Math.max(1, Math.floor(Number(maxLines) || 55));
+  const notes = [];
+  if (collapsedPasses) notes.push('Collapsed ' + collapsedPasses + ' passing test/check lines.');
+  if (exitCode !== 0) notes.push('Command exited with code ' + exitCode + '.');
+  const overflow = formatted.length + Number(notes.length > 0) > limit;
+  let shown = formatted;
 
-  if (collapsedPasses > 0) {
-    outLines.push(`[ats] Collapsed ${collapsedPasses} passing test/check lines.`);
-  }
-
-  if (formatted.length <= maxLines) {
-    outLines.push(...formatted);
-    return {
-      text: outLines.join('\n'),
-      wasTruncated: collapsedPasses > 0,
-      rawLineCount: rawLines.length,
-      outLineCount: outLines.length,
+  if (overflow) {
+    const budget = Math.max(1, limit - 1);
+    const selected = new Set();
+    const add = i => {
+      if (i >= 0 && i < formatted.length && selected.size < budget) selected.add(i);
     };
+    // Reserve failures ahead of warnings, stack frames and routine progress.
+    const failures = orderedEntries.flatMap((e, i) => e.isSignal && !e.isSummary &&
+      !/^\s*(?:at\s|(?:Deprecation)?Warning:)/i.test(e.line) ? [i] : []);
+    failures.forEach(add);
+    orderedEntries.forEach((e, i) => { if (e.isSummary) add(i); });
+    failures.forEach(i => { add(i + 1); add(i + 2); });
+    orderedEntries.forEach((e, i) => { if (e.isSignal) add(i); });
+    for (let i = formatted.length - 6; i < formatted.length; i++) add(i);
+    for (let i = 0; i < Math.min(3, formatted.length); i++) add(i);
+    const omitted = orderedEntries.filter((e, i) => e.isSignal && !selected.has(i)).length;
+    notes.push((formatted.length - selected.size) + ' lines omitted (' + omitted + ' signals).');
+    shown = [...selected].sort((a, b) => a - b).map(i => formatted[i]);
+    if (limit === 1 && shown.length) notes.push(shown.shift());
   }
 
-  // Prioritize error/warning signal blocks + surrounding context + summary tail
-  const selectedIndices = new Set();
-  const budget = Math.max(15, maxLines - 4);
-
-  for (let i = 0; i < orderedEntries.length; i += 1) {
-    if (selectedIndices.size >= budget) break;
-    if (orderedEntries[i].isSignal || orderedEntries[i].isSummary) {
-      selectedIndices.add(i);
-      if (i + 1 < orderedEntries.length && selectedIndices.size < budget) selectedIndices.add(i + 1);
-      if (i + 2 < orderedEntries.length && selectedIndices.size < budget) selectedIndices.add(i + 2);
-    }
-  }
-
-  // Always retain first 3 and last 6 lines for start/end context
-  for (let i = 0; i < Math.min(3, orderedEntries.length) && selectedIndices.size < budget; i += 1) {
-    selectedIndices.add(i);
-  }
-  for (
-    let i = Math.max(0, orderedEntries.length - 6);
-    i < orderedEntries.length && selectedIndices.size < budget + 4;
-    i += 1
-  ) {
-    selectedIndices.add(i);
-  }
-
-  const sorted = Array.from(selectedIndices).sort((a, b) => a - b);
-  let prev = -1;
-  for (const idx of sorted) {
-    if (prev !== -1 && idx > prev + 1) {
-      outLines.push(`  ... [${idx - prev - 1} routine lines omitted] ...`);
-    }
-    outLines.push(formatted[idx]);
-    prev = idx;
-  }
-
-  if (exitCode !== 0 && !outLines.some((l) => l.includes(`exit=${exitCode}`))) {
-    outLines.push(`[ats] Command exited with code ${exitCode}.`);
-  }
-
+  const outLines = notes.length ? ['[ats] ' + notes.join(' '), ...shown] : shown;
   return {
     text: outLines.join('\n'),
-    wasTruncated: true,
+    wasTruncated: overflow || collapsedPasses > 0 || formatted.length < cleanedLines.length,
     rawLineCount: rawLines.length,
     outLineCount: outLines.length,
   };
+}
+
+function vaultNotice(meta) {
+  if (!meta.vaulted) return '\n[Vault: save failed. Check state directory permissions.]';
+  return '\n[Vault: ' + meta.totalLines + ' lines saved. Query with ats_vault or ats vault grep <pattern>]';
 }
 
 export function runFiltered(commandString, { cwd = process.cwd(), maxLines = 55, stateDir, recordTelemetry = true } = {}) {
@@ -130,6 +109,7 @@ export function runFiltered(commandString, { cwd = process.cwd(), maxLines = 55,
     env: { ...process.env, FORCE_COLOR: '0', NO_COLOR: '1', CI: '1' },
   });
 
+  if (proc.error) throw proc.error;
   const exitCode = typeof proc.status === 'number' ? proc.status : 1;
   const rawCombined = [proc.stdout || '', proc.stderr || ''].filter(Boolean).join('\n');
   const compressed = compressCommandOutput(rawCombined, { exitCode, maxLines });
@@ -142,7 +122,7 @@ export function runFiltered(commandString, { cwd = process.cwd(), maxLines = 55,
       exitCode,
       stateDir,
     });
-    finalOutput += `\n[Vault: full ${meta.totalLines}-line log saved (~${meta.totalTokens} tok) -> query with: ats vault grep <pattern> | ats vault tail 40]`;
+    finalOutput += vaultNotice(meta);
   }
 
   if (recordTelemetry) {
@@ -232,7 +212,7 @@ export function filterStream(rawInput, { maxLines = 45, exitCode = 0, recordTele
   let text = compressed.text;
   if (vaultOnTruncate && (compressed.wasTruncated || compressed.rawLineCount > maxLines)) {
     const meta = saveToVault({ command, rawOutput: rawInput, exitCode, stateDir });
-    text += `\n[Vault: full ${meta.totalLines}-line log saved (~${meta.totalTokens} tok) -> query with ats_vault or \`ats vault grep <pattern>\`]`;
+    text += vaultNotice(meta);
   }
   if (recordTelemetry) {
     recordSavings({ cmd: 'filter', rawText: rawInput, outText: text, stateDir });

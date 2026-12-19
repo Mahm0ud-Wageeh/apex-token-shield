@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { compressCommandOutput, runFiltered, parseAndCompactDiff } from '../src/log-shield.mjs';
+import { compressCommandOutput, runFiltered, parseAndCompactDiff, filterStream } from '../src/log-shield.mjs';
 import { queryVault } from '../src/ledger.mjs';
 
 test('compressCommandOutput strips ANSI codes, deduplicates warnings, collapses passing tests, and keeps all failures', () => {
@@ -94,4 +94,27 @@ test('compressCommandOutput collapses passing test lines even when test title me
   const res = compressCommandOutput(raw, { exitCode: 0, maxLines: 20 });
   assert.match(res.text, /Collapsed 2 passing/);
   assert.doesNotMatch(res.text, /keeps the failure/);
+});
+
+test('a late failure survives warning floods and omitted signals are disclosed', () => {
+  const raw = Array.from({ length: 95 }, (_, i) => 'warning: routine ' + i)
+    .concat('FAIL checkout', 'Expected 10 received 1', 'Tests: 1 failed').join('\n');
+  const res = compressCommandOutput(raw, { maxLines: 5, exitCode: 1 });
+  assert.ok(res.text.split('\n').length <= 5);
+  assert.match(res.text, /FAIL checkout/);
+  assert.match(res.text, /Expected 10 received 1/);
+  assert.match(res.text, /omitted \([1-9]\d* signals\)/);
+  assert.match(res.text, /code 1/);
+});
+
+test('duplicate-only compression can be recovered and vault write failures are explicit', t => {
+  const stateDir = fs.mkdtempSync(path.join(os.tmpdir(), 'ats-save-'));
+  t.after(() => fs.rmSync(stateDir, { recursive: true, force: true }));
+  const opts = { stateDir, vaultOnTruncate: true, recordTelemetry: false };
+  const text = 'retry\nretry';
+  assert.match(filterStream(text, opts).text, /Vault: .*saved/);
+  assert.match(queryVault({ stateDir, action: 'tail' }), /L2: retry/);
+  const failed = filterStream(text, { ...opts, stateDir: path.join(stateDir, 'vault', 'latest.log') });
+  assert.match(failed.text, /Vault: save failed/);
+  assert.doesNotMatch(failed.text, /lines saved/);
 });

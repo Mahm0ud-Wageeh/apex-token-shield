@@ -4,6 +4,7 @@ import path from 'node:path';
 import process from 'node:process';
 import { fileURLToPath } from 'node:url';
 import { contextBundle, outlineTarget, sliceFile, searchCode } from '../src/code-intel.mjs';
+import { contextPack } from '../src/context-pack.mjs';
 import { runFiltered, filterStream, compactGitDiff } from '../src/log-shield.mjs';
 import { generateRepoMap } from '../src/repo-map.mjs';
 import { generateHandoff } from '../src/handoff.mjs';
@@ -22,14 +23,15 @@ Read
   ats ctx <file> [sym1,sym2|s:e]      ONE call: exact block(s) + index (code, JSON, YAML, SQL, CSS, Vue/HTML)
   ats ctx <file>                      ONE call: structural digest (symbols + line ranges)
   ats ctx <dir>                       Structural digest of a directory
+  ats pack <file#target>... [--budget N]  Prioritized symbols or ranges, 1200 estimated tokens total
   ats outline <file|dir>              Symbol skeleton (kept for compatibility)
   ats slice <file> <symbol|start:end> One block (kept for compatibility; prefer ctx)
   ats search <pattern> [dir]          Symbol-annotated search, skips build dirs and lockfiles
 
 Run and diff
-  ats run <command...>                Run a command, collapse noise, vault the raw log
+  ats run <command...>                Run a command, collapse noise, vault on truncation
   ats filter                          Same compressor over stdin: cmd 2>&1 | ats filter
-  ats vault <info|grep|tail|head> [x] Query the raw log of the last command (no re-run)
+  ats vault <info|grep|tail|head> [x] Query the latest vaulted log (no re-run)
   ats diff [git-diff-args...]         Diff with lockfile/generated hunks suppressed
 
 Desktop & MCP
@@ -40,9 +42,9 @@ Understand and audit
   ats handoff [dir] [--note "..."]    Compact (~200-tok) session handoff brief for starting a fresh chat
   ats audit [dir] [--json]            Per-turn rule tax, force-loads, MCP count
   ats doctor                          Check PATH, install, kernel budget, skill sync, usage
-  ats gain [--reset|--json]           Measured CLI/MCP savings + modelled session savings
+  ats gain [--reset|--json]           Estimated CLI/MCP reduction + modelled session savings
   ats cost <file> [symbol]            What a read costs with and without the shield
-  ats compress-rule <file> [--write]  Losslessly compress a bloated Markdown rule
+  ats compress-rule <file> [--write]  Preview or apply edits to a bloated Markdown rule
 
   ats version | ats help
 `;
@@ -105,7 +107,7 @@ function costReport(filePath, symbol, { contextTokens, turnsRemaining }) {
 
   const lines = [
     `=== ats cost :: ${path.basename(resolved)}${symbol ? ` :: ${symbol}` : ''} ===`,
-    `Model: context ${contextTokens} tok, ${turnsRemaining} turns billed after the read (see src/cost.mjs)`,
+    `Uncached model: context ${contextTokens} tok, ${turnsRemaining} turns billed after the read (see src/cost.mjs)`,
     '',
     `Full read (what the agent does by default) : ${fullTokens} tok, 1 call`,
     `ats ctx (one call, exact block)            : ${blockTokens} tok, 1 call`,
@@ -131,6 +133,13 @@ async function main() {
         const positional = stripFlags(rest, ['--pad']);
         if (positional.length < 1) throw new Error('Usage: ats ctx <file|dir> [symbol|start:end] [--pad N]');
         process.stdout.write(contextBundle(positional[0], positional[1], { pad }) + '\n');
+        break;
+      }
+
+      case 'pack': {
+        const budget = Number(flagValue(rest, '--budget', rest.includes('--budget') ? NaN : 1200));
+        const refs = stripFlags(rest, ['--budget']);
+        process.stdout.write(contextPack(refs, { budget }) + '\n');
         break;
       }
 
@@ -258,13 +267,13 @@ async function main() {
           turnsRemaining: DEFAULT_SESSION.turnsRemaining,
         });
         process.stdout.write(
-          `\nModelled billed-context saving: ~${formatCompactNumber(modelled.saved)} tok ` +
+          `\nModelled input reduction (one uncached batch): ~${formatCompactNumber(modelled.saved)} tok ` +
             `(context ${DEFAULT_SESSION.contextTokens}, ${DEFAULT_SESSION.turnsRemaining} turns). ` +
             'Model, not measurement — see src/cost.mjs.\n'
         );
         if (ledger.totalCalls === 0) {
           process.stdout.write(
-            'Ledger is empty: the CLI has never run here. That is why you see no result — run `ats doctor`.\n'
+            'No calls recorded in this ledger — run `ats doctor`.\n'
           );
         }
         break;

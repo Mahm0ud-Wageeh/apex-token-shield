@@ -1,32 +1,30 @@
-# Multi-Model Token & Strength Playbook
+# Model choice and measurement
 
-Every frontier model family bills and behaves differently. Real token savings come from matching each task to the model's billing economics and cognitive strengths — not treating every model identically.
+Stay with the user's chosen model and data boundary. An agent may lack model selection, delegation or usage telemetry. State that limitation when it affects the answer.
 
-## 1. Model Economics Cheat Sheet
+## Decide by the cost of being wrong
 
-| Model Family | Highest Cost Driver | Biggest Saving Lever | Best Role in a Multi-Model Workflow |
-|---|---|---|---|
-| **Claude** (Opus / Sonnet / Haiku) | Output tokens (~5× input) & uncached prefixes | Keep prefix static for **prompt caching (~90% off)**; ruthless output brevity; offload scans to **Haiku** | Architecture, nuanced code edits, deep code review (Sonnet/Opus); fast file triage & summaries (Haiku) |
-| **Gemini** (Pro / Flash / Flash-Lite) | Context tier jumps (e.g. >200k) & bloated history | Offload bulk reading, repo mapping, and log digestion to **Flash / Flash-Lite**; keep threads focused | Large-context synthesis & multimodal/UI inspection (Pro); ultra-cheap parallel fan-out & extraction (Flash/Flash-Lite) |
-| **OpenAI / Codex** (GPT-5 / o-series / mini) | **Reasoning tokens billed as output** | Tightly scoped prompts + strict **stop-at-2-failures** rule; prevent vague open-ended loops | Hard algorithmic debugging, formal verification, patch generation; fast utility/search tasks (mini) |
-| **Open / Local Models** (Qwen, DeepSeek, Llama) | Context degradation past 16k–32k | Aggressive context pruning (`ats ctx`, `ats filter`, `ats map`) to keep working set tiny and sharp | Zero-marginal-cost drafting, linting triage, local test-log compression, boilerplate |
+| Task | Decision |
+|---|---|
+| Locate a symbol, count failures, remove duplicates | Use deterministic tools locally. |
+| Classify many independent snippets | If permitted, pilot a cheaper model on a representative sample. Check missed cases and duplicate work before scaling. |
+| Resolve conflicting evidence, change a contract, or diagnose intermittent failures | Keep the necessary context together. Verify against callers and tests. Escalate model capability only if available and justified. |
+| Resume after context pressure | Preserve goal, constraints, file and line references, decisions, failed attempts and the next check. Revalidate stale state. |
 
-## 2. Universal Rules That Multiply Savings Across ALL Models
+When delegation is authorized and useful, give a bounded question with a stop condition. Ask for paths, line ranges, exact evidence and uncertainty. Include the delegate's input, output, and coordination in the comparison.
 
-1. **Prefix Stability (Cache-Friendly Prompting):**
-   - Put static instructions, repo maps, and schemas at the **start** of a session and never mutate them turn-to-turn.
-   - Put dynamic inputs (diffs, errors, line ranges) at the **end**.
-   - Don't inject timestamps or dynamic stats into always-on system rules — that invalidates prompt caches every turn.
+## Compare equivalent runs
 
-2. **Output Discipline (The Hidden Multiplier):**
-   - Output tokens cost **3× to 5×** input tokens across every major provider, AND every output token becomes an input token on every future turn!
-   - Never reprint full files after editing; emit minimal diffs or concise summaries.
-   - Use `[eco]` when you only need the answer or patch (<=4 lines).
+1. Fix the task, revision, model, tools and acceptance checks. Compare against the existing workflow, including native range reads if already used.
+2. Record completion, failed checks, retries, elapsed time, tool text, and available usage counters. Compare cold and warm runs separately. Reject apparent savings that lose required evidence.
+3. Keep reusable instructions and schemas stable where practical. Put varying inputs later. Verify cache usage in the provider response.
+4. For cost, use the selected model's current rates and disjoint usage categories. Avoid counting cached input or reasoning twice. Include cache writes, storage and tool charges where applicable. Report unknowns when counters are unavailable.
 
-3. **Tiered Delegation (Small Model Reads, Frontier Model Decides):**
-   - **Wrong:** Frontier model opens 12 files sequentially (12× full-context re-bills at frontier rates).
-   - **Right:** Small/fast model (Haiku / Flash-Lite / mini) reads or searches in parallel and returns a **<=15-line evidence brief** (file paths, line numbers, exact signatures), then the frontier model makes 1 surgical edit.
+| Provider | Check before estimating |
+|---|---|
+| [OpenAI](https://platform.openai.com/docs/guides/prompt-caching) | Inspect cached input within prompt usage. A shared session alone cannot confirm a hit. |
+| [Claude](https://platform.claude.com/docs/en/build-with-claude/prompt-caching) | Separate cache creation, cache reads and uncached input. |
+| [Gemini](https://ai.google.dev/gemini-api/docs/caching) | Check usage metadata for reuse and account for any explicit cache storage. |
+| Local runtime | Compare prompt processing time, generation time and peak memory on the same hardware. |
 
-4. **Session Compaction & Hygiene:**
-   - When switching from Feature A to Feature B, start a fresh session (or run `/compact` / summarize) so Feature A's dead tool outputs aren't re-billed on every turn of Feature B.
-   - Audit always-on rules (`ats audit`) and keep global MCP server schemas lean/lazy-loaded so idle tools don't burn thousands of tokens per turn.
+`ats cost` assumes full history replay without caching. `ats gain` compares estimated tool text with a raw baseline. Neither observes provider billing or subscription quotas.

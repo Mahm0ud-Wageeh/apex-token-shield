@@ -26,6 +26,7 @@ import { compressCommandOutput, parseAndCompactDiff } from '../src/log-shield.mj
 import { generateRepoMap } from '../src/repo-map.mjs';
 import { compareStrategies, billedTokens, breakEvenReadTokens, kernelTax, DEFAULT_SESSION } from '../src/cost.mjs';
 import { searchCode } from '../src/code-intel.mjs';
+import { contextPack } from '../src/context-pack.mjs';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 
@@ -112,16 +113,16 @@ function pad(text, width) {
 }
 
 /**
- * Five real tasks against this repository's own files. Same commands an agent
+ * Tasks against this repository's own files. Same commands an agent
  * would run, measured on the actual text.
  */
 function realTaskRows() {
   const rows = [];
-  const srcFiles = ['src/code-intel.mjs', 'src/installer.mjs', 'src/auditor.mjs', 'src/log-shield.mjs', 'src/ledger.mjs', 'src/repo-map.mjs', 'src/tokens.mjs', 'src/cost.mjs']
-    .map((rel) => path.join(ROOT, rel))
-    .filter((p) => fs.existsSync(p));
+  const srcFiles = fs.readdirSync(path.join(ROOT, 'src'))
+    .filter(name => name.endsWith('.mjs'))
+    .map(name => path.join(ROOT, 'src', name));
 
-  // 1. Patch one function in a 600-line module.
+  // 1. Patch one function in a large module.
   const big = path.join(ROOT, 'src', 'code-intel.mjs');
   const bigText = fs.readFileSync(big, 'utf8');
   rows.push({
@@ -130,7 +131,22 @@ function realTaskRows() {
     shielded: [estimateTokens(contextBundle(big, 'contextBundle', { recordTelemetry: false }))],
   });
 
-  // 2. Understand an unfamiliar 500-line module before changing it.
+  // Compare with both whole-file reads and a pair of already-targeted reads.
+  const targets = [['src/tokens.mjs', 'estimateTokens'], ['src/cost.mjs', 'compareStrategies']]
+    .map(([file, symbol]) => [path.relative(process.cwd(), path.join(ROOT, file)).replaceAll('\\', '/'), symbol]);
+  const packed = contextPack(targets.map(t => t.join('#')), { budget: 500, recordTelemetry: false });
+  if (!packed.includes('return Math.max(1, Math.ceil(rawEstimate))') || !packed.includes('saved: base - shield')) {
+    throw new Error('Budgeted read lost required evidence');
+  }
+  const targeted = targets.map(([file, symbol]) => estimateTokens(contextBundle(file, symbol, { pad: 0, recordTelemetry: false })));
+  rows.push({
+    task: 'Read two functions in one pack',
+    baseline: targets.map(([file]) => estimateTokens(fs.readFileSync(file, 'utf8'))),
+    shielded: [estimateTokens(packed)],
+    targeted,
+  });
+
+  // 2. Understand an unfamiliar module before changing it.
   const inst = path.join(ROOT, 'src', 'installer.mjs');
   rows.push({
     task: 'Orient in installer.mjs before editing',
@@ -243,7 +259,7 @@ function run() {
     const real = realTaskRows();
     if (real.length > 0) {
       out.push('');
-      out.push('PART 1b — FIVE REAL TASKS ON THIS REPOSITORY (measured)');
+      out.push('PART 1b — REPOSITORY TASKS (estimated tool tokens)');
       out.push(`${pad('Task', 40)} | ${pad('baseline', 18)} | ${pad('with ats', 18)} | cut`);
       out.push(`${'-'.repeat(40)}-+-${'-'.repeat(18)}-+-${'-'.repeat(18)}-+-${'-'.repeat(6)}`);
       let rb = 0;
@@ -257,7 +273,10 @@ function run() {
       }
       out.push(`${'-'.repeat(40)}-+-${'-'.repeat(18)}-+-${'-'.repeat(18)}-+-${'-'.repeat(6)}`);
       out.push(`${pad('TOTAL', 40)} | ${pad(`${formatCompactNumber(rb)} tok`, 18)} | ${pad(`${formatCompactNumber(rs)} tok`, 18)} | ${(((rb - rs) / rb) * 100).toFixed(1)}%`);
-      out.push('(billed-session view of the same five tasks, modelled with the parameters below)');
+      const pair = real.find(r => r.targeted);
+      out.push('Two functions, estimated tokens: full files ' + pair.baseline.reduce((a, b) => a + b) +
+        ', two ctx calls ' + pair.targeted.reduce((a, b) => a + b) + ', pack ' + pair.shielded[0] + ' (both checks passed).');
+      out.push('(uncached replay model for the tasks above)');
       let rbBilled = 0;
       let rsBilled = 0;
       for (const r of real) {
@@ -272,7 +291,7 @@ function run() {
     out.push('');
     out.push('PART 2 — BILLED SESSION (modelled)');
     out.push(`Model: context ${S.contextTokens} tok before the read, ${S.turnsRemaining} turns billed after it.`);
-    out.push('Each turn re-bills the whole context; each appended token is billed once per remaining turn.');
+    out.push('Assumption: each turn replays the whole context without caching, each appended token is billed once per remaining turn.');
     out.push('"two-call" is outline followed by slice (2 calls). "one-call" is one ctx call.');
     out.push('');
     out.push(`${pad('Scenario', 34)} | ${pad('baseline billed', 16)} | ${pad('two-call billed', 16)} | ${pad('one-call billed', 16)} | cut`);
@@ -323,7 +342,7 @@ function run() {
     if (fs.existsSync(calibrationPath)) {
       const cal = JSON.parse(fs.readFileSync(calibrationPath, 'utf8'));
       out.push(`Against tiktoken ${cal.tokenizer} over ${cal.files} files: mean error ${cal.mean_error_pct}%, mean absolute error ${cal.mean_abs_error_pct}%.`);
-      out.push('Every token number above is produced by that estimator, so treat them as +/- that margin.');
+      out.push('Historical sample only. Individual errors can be larger.');
     } else {
       out.push('No calibration file found; run benchmarks/calibrate.py to measure estimator error.');
     }

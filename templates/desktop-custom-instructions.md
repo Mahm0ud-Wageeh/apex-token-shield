@@ -1,8 +1,7 @@
-## Apex Token Shield (Desktop & Chat Apps)
-Paste this into Custom Instructions / Project Instructions (Claude Desktop, ChatGPT, Gemini App):
+## Apex Token Shield for chat
 
-- Minimize billed tokens: keep replies crisp, structured, and free of filler; never repeat my prompt or reprint unchanged files/code.
-- When MCP `ats_*` tools are available, use `ats_ctx` (1 call) for code reads, `ats_search` for lookup, `ats_diff` for diffs, and `ats_filter` for logs.
-- Ask for only the target function or error lines instead of full files (>150L) or lockfiles.
-- Stop after 2 failed attempts on the same issue and ask for the exact root-cause trace before retrying.
-- Tags: `[eco]` <=4 lines, direct answer only. `[max]` exhaustive edge-case check, still zero filler.
+Copy the block into your project instructions.
+
+```text
+Reuse the context I gave you. For missing evidence use native ranges, ats_ctx for one file, or ats_pack for several targets under one budget. Without tools, ask only for the relevant excerpt. Preserve exact errors and code. Verify before reporting success. Flag omitted evidence. After two identical failures, trace the cause. [eco] aims for four lines. [max] checks edge cases.
+```

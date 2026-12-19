@@ -135,7 +135,13 @@ test('scope="project" (--project <dir>) installs ONLY inside the target project 
     assert.ok(fs.existsSync(path.join(fakeProj, '.agents', 'rules', 'apex-token-shield.md')));
     assert.ok(fs.existsSync(path.join(fakeProj, 'AGENTS.md')));
     assert.ok(fs.existsSync(path.join(fakeProj, 'CLAUDE.md')));
-    assert.ok(fs.existsSync(path.join(fakeProj, '.cursor', 'rules', 'apex-token-shield.mdc')));
+    const cursor = fs.readFileSync(path.join(fakeProj, '.cursor', 'rules', 'apex-token-shield.mdc'), 'utf8');
+    assert.ok(cursor.includes('node ".agents/apex-token-shield/bin/ats.mjs" ctx'));
+    const skill = path.join('skills', 'using-token-shield');
+    for (const rel of ['SKILL.md', ...fs.readdirSync(path.join(skill, 'references')).map(f => path.join('references', f))]) {
+      assert.equal(fs.readFileSync(path.join(fakeProj, '.agents', skill, rel), 'utf8'),
+        fs.readFileSync(path.join(skill, rel), 'utf8'));
+    }
     assert.ok(fs.existsSync(path.join(fakeProj, '.windsurfrules')));
     assert.ok(fs.existsSync(path.join(fakeProj, '.clinerules')));
     assert.ok(fs.existsSync(path.join(fakeProj, '.git', 'info', 'apex-map.md')));
@@ -263,4 +269,25 @@ test('withMcp and withHooks register desktop MCP servers and Claude PreToolUse h
   } finally {
     fs.rmSync(fakeHome, { recursive: true, force: true });
   }
+});
+
+test('install and uninstall with a separate home leave the Windows APPDATA shims alone', t => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'ats-isolate-'));
+  const homeDir = path.join(root, 'test-home');
+  const original = process.env.APPDATA;
+  t.after(() => {
+    if (original === undefined) delete process.env.APPDATA;
+    else process.env.APPDATA = original;
+    fs.rmSync(root, { recursive: true, force: true });
+  });
+  process.env.APPDATA = path.join(root, 'real-profile');
+  const npmDir = path.join(process.env.APPDATA, 'npm');
+  fs.mkdirSync(npmDir, { recursive: true });
+  const shims = ['ats', 'ats.cmd'].map(name => path.join(npmDir, name));
+  const originalContents = 'apex-token-shield user-installed shim';
+  for (const file of shims) fs.writeFileSync(file, originalContents);
+  const res = installApexShield({ homeDir, scope: 'agents', agents: ['codex'] });
+  assert.ok(res.instantShims.every(file => file.startsWith(homeDir + path.sep)));
+  uninstallApexShield({ homeDir });
+  for (const file of shims) assert.equal(fs.readFileSync(file, 'utf8'), originalContents);
 });

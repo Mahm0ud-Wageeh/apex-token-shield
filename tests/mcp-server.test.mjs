@@ -2,9 +2,11 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
 import path from 'node:path';
+import fs from 'node:fs';
+import os from 'node:os';
 import { handleMcpMessage, MCP_TOOLS } from '../src/mcp-server.mjs';
 
-test('MCP server handles initialize, ping, and tools/list with all 8 surgical tools', () => {
+test('MCP server handles initialize, ping, and tools/list with all registered tools', () => {
   const init = handleMcpMessage({
     jsonrpc: '2.0',
     id: 1,
@@ -24,6 +26,7 @@ test('MCP server handles initialize, ping, and tools/list with all 8 surgical to
   const names = listed.result.tools.map((t) => t.name);
   assert.deepEqual(names, [
     'ats_ctx',
+    'ats_pack',
     'ats_search',
     'ats_diff',
     'ats_map',
@@ -32,10 +35,18 @@ test('MCP server handles initialize, ping, and tools/list with all 8 surgical to
     'ats_handoff',
     'ats_cost',
   ]);
-  assert.equal(MCP_TOOLS.length, 8);
+  assert.equal(MCP_TOOLS.length, 9);
 });
 
-test('MCP tools/call executes ats_ctx, ats_filter, and returns structured errors safely', () => {
+test('MCP tools/call executes ats_ctx, ats_filter, and returns structured errors safely', t => {
+  const previous = process.env.APEX_TOKEN_SHIELD_HOME;
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'ats-mcp-state-'));
+  process.env.APEX_TOKEN_SHIELD_HOME = dir;
+  t.after(() => {
+    if (previous == null) delete process.env.APEX_TOKEN_SHIELD_HOME;
+    else process.env.APEX_TOKEN_SHIELD_HOME = previous;
+    fs.rmSync(dir, { recursive: true, force: true });
+  });
   const ctxRes = handleMcpMessage({
     jsonrpc: '2.0',
     id: 10,
@@ -108,6 +119,6 @@ test('bin/ats.mjs mcp speaks newline-delimited JSON-RPC over stdio cleanly', () 
   const lines = proc.stdout.trim().split(/\r?\n/).map((l) => JSON.parse(l));
   assert.equal(lines.length, 3);
   assert.equal(lines[0].result.serverInfo.name, 'apex-token-shield');
-  assert.equal(lines[1].result.tools.length, 8);
+  assert.equal(lines[1].result.tools.length, MCP_TOOLS.length);
   assert.match(lines[2].result.content[0].text, /ats_cost :: tokens\.mjs/);
 });

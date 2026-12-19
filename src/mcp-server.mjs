@@ -4,6 +4,7 @@ import process from 'node:process';
 import readline from 'node:readline';
 import { fileURLToPath } from 'node:url';
 import { contextBundle, searchCode } from './code-intel.mjs';
+import { contextPack } from './context-pack.mjs';
 import { compactGitDiff, filterStream } from './log-shield.mjs';
 import { generateRepoMap } from './repo-map.mjs';
 import { generateHandoff } from './handoff.mjs';
@@ -35,6 +36,18 @@ export const MCP_TOOLS = [
     },
   },
   {
+    name: 'ats_pack',
+    description: 'Read prioritized file#symbol or file#start:end targets across files under one estimated token budget. Exact names only. Numbered omissions refer to input order.',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        refs: { type: 'array', items: { type: 'string' }, minItems: 1, maxItems: 12 },
+        budget: { type: 'integer', minimum: 128, maximum: 32000, default: 1200 },
+      },
+      required: ['refs'],
+    },
+  },
+  {
     name: 'ats_search',
     description: 'Symbol-annotated code search that skips build directories and lockfiles.',
     inputSchema: {
@@ -42,7 +55,7 @@ export const MCP_TOOLS = [
       properties: {
         pattern: { type: 'string', description: 'Search string or regex pattern' },
         dir: { type: 'string', description: 'Root directory (default ".")' },
-        max: { type: 'number', description: 'Max matches (default 40)' },
+        max: { type: 'integer', minimum: 1, description: 'Max matches (default 40)' },
       },
       required: ['pattern'],
     },
@@ -75,12 +88,12 @@ export const MCP_TOOLS = [
   },
   {
     name: 'ats_filter',
-    description: 'Compress noisy build or test log text while keeping all errors and summaries; vaults full log when truncated.',
+    description: 'Compress noisy build or test log text by prioritizing failures and summaries. Attempts to vault raw text when truncated.',
     inputSchema: {
       type: 'object',
       properties: {
         text: { type: 'string', description: 'Raw command or log output to compress' },
-        maxLines: { type: 'number', description: 'Max output lines (default 45)' },
+        maxLines: { type: 'number', description: 'Max summary lines before vault notice (default 45)' },
       },
       required: ['text'],
     },
@@ -111,7 +124,7 @@ export const MCP_TOOLS = [
   },
   {
     name: 'ats_cost',
-    description: 'Compare honest multi-turn billed token cost for full read vs one-call ats_ctx.',
+    description: 'Model uncached multi-turn input tokens for full read vs one-call ats_ctx.',
     inputSchema: {
       type: 'object',
       properties: {
@@ -173,6 +186,8 @@ export function executeMcpTool(name, args = {}) {
       const pad = typeof args.pad === 'number' ? args.pad : 2;
       return contextBundle(args.path, args.target || undefined, { pad });
     }
+    case 'ats_pack':
+      return contextPack(args.refs, { budget: args.budget });
     case 'ats_search': {
       if (!args.pattern) throw new Error('ats_search requires "pattern"');
       const maxMatches = typeof args.max === 'number' ? args.max : 40;

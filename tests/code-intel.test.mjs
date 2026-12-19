@@ -121,3 +121,12 @@ test('outlineTarget handles regex literals containing braces and quotes without 
   assert.ok(m, 'parseJsonSymbols should appear in outline');
   assert.ok(Number(m[2]) - Number(m[1]) < 90, `parseJsonSymbols span too large: L${m[1]}-L${m[2]}`);
 });
+
+test('search discloses partial coverage instead of claiming it scanned the whole directory', t => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'ats-scope-'));
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  for (const f of ['a.js', 'b.js', 'c.js']) fs.writeFileSync(path.join(dir, f), 'example');
+  const out = searchCode('example', dir, { maxMatches: 1, recordTelemetry: false });
+  assert.match(out, /across 1 files? \(match limit reached\)/);
+  assert.throws(() => searchCode('example', dir, { maxMatches: 0 }), /positive integer/);
+});
